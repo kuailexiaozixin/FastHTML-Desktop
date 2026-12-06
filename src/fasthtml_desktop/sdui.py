@@ -10,7 +10,7 @@ shape the renderer expects (``type``, ``props``, ``children``, optional
 
 Usage::
 
-    from wesktop.sdui import Stack, Button, Alert, node
+    from fasthtml_desktop.sdui import Stack, Button, Alert, node
 
     btn = Button(label="Deploy", variant="primary", command="deploy")
     print(btn.to_node())   # {"type": "button", "props": {"label": ...}}
