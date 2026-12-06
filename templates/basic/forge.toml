@@ -1,5 +1,6 @@
 # {{APP_NAME}} — FastHTML-Desktop application config
 
+[project]
 name = "{{APP_NAME}}"
 slug = "{{APP_SLUG}}"
 version = "0.1.0"

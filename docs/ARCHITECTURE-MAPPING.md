@@ -30,9 +30,9 @@ privilege default role (`auditor`).
 | `desktop.py` window/handshake | `application.py` `_start_server` + `create_window` + `runtime_bridge.install_focus_poll` | Pattern + borrowed runtime_bridge |
 | `runtime_bridge.py` | `desktop/runtime_bridge.py` | **Borrowed (MIT)** |
 | `mcp.py` ROLES / DEFAULT_ROLE | `mcp/roles.py` ROLES / DEFAULT_ROLE | **Borrowed (MIT)** |
-| `entries.py` shortcuts | not carried (kept lean; out of MVP) | Omitted by design |
-| `sdui.py` 40 primitives | not carried (FastHTML serves UI instead) | Replaced by FastHTML |
-| `asgi.py`/`auth.py`/`sse.py` (fastware) | FastAPI provides routes; FastMCP provides tools | Replaced by FastAPI/FastMCP |
+| `entries.py` shortcuts | `desktop/entries.py` | **Borrowed (MIT)** — later补全 |
+| `sdui.py` 40 primitives | `sdui.py` (40 primitives + provider registry) | **Borrowed (MIT)** — later补全, 与 FastHTML SSR 互补 |
+| `asgi.py`/`auth.py`/`sse.py` (fastware) | FastHTML app serves UI at root + mounted FastAPI sub-app at `/api` (OpenAPI/docs); FastMCP provides tools | Replaced by FastHTML+FastAPI coexistence / FastMCP |
 | `cli.py` diagnose/config | `commands/doctor.py` + `cli.py` | Pattern |
 | Lazy imports (PEP 562) | `fasthtml_desktop/__init__.py` `__getattr__` | Pattern |
 

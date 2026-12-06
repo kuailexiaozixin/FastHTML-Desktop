@@ -14,7 +14,7 @@ def index():
         P("Powered by FastHTML-Desktop — PyWebView + FastHTML + FastAPI + FastMCP"),
         Input(id="name", placeholder="Your name"),
         Button("Greet", onclick=(
-            "forge.call('greet',{name:document.getElementById('name').value})"
+            "forge.call('user.greet',{name:document.getElementById('name').value})"
             ".then(r=>document.getElementById('out').textContent="
             "r.ok?r.data.message:r.error.message)"
         )),
@@ -23,7 +23,7 @@ def index():
 
 
 class Api:
-    @api_method("greet")
+    @api_method("user.greet")
     def greet(self, name: str = "world") -> dict:
         return {"message": f"Hello, {name}!"}
 

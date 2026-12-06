@@ -170,13 +170,13 @@ wesktop 的定位：**"用 Python + Web 技术做跨平台桌面应用，不捆�
 | 公开 API | `AttributeError: no attribute 'WindowChrome'` | 4 项全绿 |
 | sdui.py | `ModuleNotFoundError: ...sdui` | 7 项全绿 |
 
-**全量**：92 项测试全绿；compileall 全过；CLI `python -m fasthtml_desktop --version` 正常。
+*516891cf**Ff1a516890e8 pytest 6d4b8bd57ecf `8dd1 pytest` 5b9e9a8c51687ecfFf08657091cf4ee55b9e96458fd0884c4e3a51c6Ff09Ff1bcompileall 51688fc7；CLI `python -m fasthtml_desktop --version` 正常。
 Prove-It 修复：Windows 执行位断言（测试问题）、WindowChrome 提取截断（搬运问题）、
 public API 未导出（集成问题）——均由 RED→GREEN 闭环发现并修复。
 
 ## 4. 仍"合理缺失"的清单（有意为之）
 
-- **13 个 fastware stub**：FastAPI/stdlib 等价替代，功能无缺失。
+- **13 个 fastware stub**：FastHTML（根 UI）+ mounted FastAPI（`/api` OpenAPI/路由）+ stdlib 等价替代，功能无缺失。
 - **GTK 专属接口**（input_region/begin_move_drag/capture_window/theme-follow/zoom-lock）：
   GTK 后端深度集成，无测试环境时搬运不可验证，遵循"非必要不自造"。
 - **headless() 多进程管理器**：`Application.serve()` + FastAPI TestClient + MCP 单测

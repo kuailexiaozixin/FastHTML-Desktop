@@ -38,11 +38,14 @@ them.
 | `src/fasthtml_desktop/commands/build.py` | PPX `ppx_py/commands/build.py` | build command flow |
 | `src/fasthtml_desktop/cli.py` | PPX `ppx_py/cli.py` | argparse CLI structure |
 | `src/fasthtml_desktop/desktop/runtime_bridge.py` | wesktop `desktop.py` + `runtime_bridge.py` | startup handshake, build-id reload, focus poll |
-| `src/fasthtml_desktop/desktop/single_instance.py` | wesktop `desktop.py` | window markers / cross-process refcounting concept |
+| `src/fasthtml_desktop/desktop/entries.py` | wesktop `entries.py` | cross-platform desktop shortcuts (.desktop/.app/.lnk) |
+| `src/fasthtml_desktop/desktop/window_chrome.py` | wesktop `desktop.py` WindowChrome | window frame/shape/geometry dataclass |
+| `src/fasthtml_desktop/sdui.py` | wesktop `sdui.py` | 40 SDUI Pydantic primitives + provider registry |
 | `src/fasthtml_desktop/mcp/roles.py` | wesktop `mcp.py` | role registry (implementor/auditor/reviewer/deployer) + least-privilege default |
+| `src/fasthtml_desktop/mcp_tools/*.py` (9 modules) | wesktop `mcp_tools/` | filesystem/git/ask_user/deployment/review/testing tools + _http/_paths helpers |
 | `src/fasthtml_desktop/ui/` | fasthtml-desktop skill `integration-patterns.md` | server-first + pywebview shell + daemon-thread exit pattern |
-| `src/fasthtml_desktop/mcp/server.py` | fastmcp skill | `FastMCP` tool/resource registration |
-| `src/fasthtml_desktop/app.py` | PPX `application.py` + wesktop `desktop.py` | lifecycle assembly, adapted to serve FastHTML/FastAPI |
+| `src/fasthtml_desktop/mcp/server.py` | fastmcp skill | `FastMCP` tool/resource registration + built-in tool wiring |
+| `src/fasthtml_desktop/application.py` | PPX `application.py` + wesktop `desktop.py` | lifecycle assembly, FastHTML UI + mounted FastAPI /api |
 
 ## Architecture references (design borrowed, no code copied)
 

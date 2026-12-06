@@ -90,7 +90,7 @@
 |---|---|
 | README/LICENSE/pyproject/.gitignore/ci.yml | 改造落地（框架文档、AGPL、依赖声明、密钥红线、CI 门禁） |
 | DEPENDENCY-REVIEW.md | 勘误：fasthtml 实为已安装（python-fasthtml 0.15.2），修 extras/doctor |
-| FastHTML 核心地位 | 本轮新发现并修复：`build_asgi()` 默认用 FastHTML app（测试 `test_fasthtml_core.py`） |
+| FastHTML 核心地位 | 本轮新发现并修复：`build_asgi()` 用 FastHTML app 作根 UI + 挂载 FastAPI 子应用到 `/api`（共存，测试 `test_fasthtml_core.py` + `test_coexistence.py`） |
 
 ## 合理性结论
 根目录 23 个文件/目录中，**5 个有对应（文档/构建/CI/忽略规则，均已改造落地）**，

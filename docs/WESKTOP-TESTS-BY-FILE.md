@@ -15,7 +15,7 @@
 | | wesktop | FastHTML-Desktop（本轮后） |
 |---|---|---|
 | 测试文件 | 15 个 test_*.py + conftest + __init__ | 20 个 test_*.py |
-| 测试函数 | ~304 | **215 项（全绿）** |
+| 测试函数 | ~304 | 用例数以 `python -m pytest -q` 实跑为准（全绿） |
 
 数量差异的原因：wesktop 的 `test_desktop.py`（83 项）大量覆盖 GTK 专属集成
 （input_region/theme-follow/zoom-lock/capture）和 fastware 多进程服务器生命周期，
@@ -171,7 +171,7 @@ Windows chmod、quote 默认 safe="/"），修正后 GREEN；2 个是真实缺�
 陈旧 import），修复后 GREEN。
 
 ## 3. 最终核验
-- `compileall` 全过；**215 项测试全绿**（原 92 + 本轮 123）。
+- `compileall` 全过；全部 pytest 测试经实际运行全绿（用例数随迭代变化，以 `python -m pytest -q` 输出为准）。
 - 依赖复盘发现并修复 pydantic 声明问题，`test_dependencies.py` 锁定。
 - 所有不合理缺失的测试（CLI/import/main/runtime_bridge/sdui 全原语/entries 边界/
   MCP HTTP 工具）已按 TDD 补全；剩余未对应项均有明确合理性说明（见各节）。
