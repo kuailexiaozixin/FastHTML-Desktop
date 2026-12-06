@@ -7,6 +7,7 @@ the wesktop-derived role registry.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from .roles import role as resolve_role
@@ -45,7 +46,7 @@ def _builtin_tools() -> dict[str, Callable[..., Any]]:
     return result
 
 
-def build_mcp_server(settings: Any, methods: dict[str, Callable[..., Any]], *, role: str | None = None) -> Any:
+def build_mcp_server(settings: Any, methods: Mapping[str, Callable[..., Any]], *, role: str | None = None) -> Any:
     """Create a FastMCP server exposing business methods AND built-in tools.
 
     Business ``methods`` come from registered @api_method functions; built-in

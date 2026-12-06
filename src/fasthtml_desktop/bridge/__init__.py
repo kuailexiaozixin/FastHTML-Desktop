@@ -58,13 +58,31 @@ class Bridge:
         self._methods[name] = handler
 
     def register_api(self, api: object) -> None:
+        # A class object carries unbound methods (missing ``self`` at call time).
+        # Instantiate it so registered handlers are bound and actually callable.
+        target: object = api() if isinstance(api, type) else api
+
         found = 0
-        for _, member in inspect.getmembers(api, predicate=callable):
+        nested: list[str] = []
+        for _, member in inspect.getmembers(target, predicate=callable):
             name = getattr(member, "__forge_api_method__", None)
             if name:
                 self.register(name, member)
                 found += 1
+            elif isinstance(member, type):
+                # A nested class (e.g. `class Api:` in a module) whose methods
+                # carry the marker — collect names for an actionable error.
+                for _, nested_member in inspect.getmembers(member, predicate=callable):
+                    nested_name = getattr(nested_member, "__forge_api_method__", None)
+                    if nested_name:
+                        nested.append(nested_name)
         if not found:
+            if nested:
+                raise ValueError(
+                    "业务 API 的 @api_method 定义在类 "
+                    f"{', '.join(nested)} 中；请把这些方法改为模块级函数，"
+                    "或直接向 register_api() 传入类的实例/类对象。"
+                )
             raise ValueError("业务 API 没有使用 @api_method 注册任何方法")
 
     def call(self, method: str, params: Any = None, request_id: Optional[str] = None) -> dict[str, Any]:

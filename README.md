@@ -56,18 +56,22 @@ exposed to the browser and to MCP agents:
 ```python
 from fasthtml_desktop import api_method
 
-class Api:
-    @api_method("greet")
-    def greet(self, name: str = "world") -> dict:
-        return {"message": f"Hello, {name}"}
+# Module-level functions with a namespaced RPC name (required).
+@api_method("user.greet")
+def greet(name: str = "world") -> dict:
+    return {"message": f"Hello, {name}"}
 ```
 
-From the browser:
+From the browser, use the injected `forge.call()` bridge:
 
 ```javascript
-await window.pywebview.api.call("greet", { name: "Loomy" });
-// -> { ok: true, data: {...}, error: null, requestId: "..." }
+const data = await forge.call("user.greet", { name: "Loomy" });
+// -> { message: "Hello, Loomy" }   (rejects with PpxError on failure)
 ```
+
+Every RPC reply on the raw Python bridge is a JSON envelope:
+`{ ok, data, error: { code, message } | null, requestId }`. Stable error codes:
+`METHOD_NOT_FOUND`, `INVALID_PARAMS`, `INVALID_RESULT`, `INTERNAL_ERROR`.
 
 ## MCP agents
 

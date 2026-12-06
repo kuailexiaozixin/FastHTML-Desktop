@@ -31,3 +31,12 @@ def test_no_source_file_claims_false_pypi_install():
         if "pip install fasthtml_desktop[" in p.read_text(encoding="utf-8"):
             offenders.append(p.name)
     assert not offenders, offenders
+
+
+def test_readme_api_example_matches_real_contract():
+    """README's @api_method example must be module-level and namespaced."""
+    txt = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert '@api_method("user.greet")' in txt, "README must show a namespaced RPC name"
+    assert "window.pywebview.api.call" not in txt, "README must use forge.call() bridge"
+    # A bare `@api_method("greet")` (no namespace) is rejected at runtime.
+    assert '@api_method("greet")' not in txt
