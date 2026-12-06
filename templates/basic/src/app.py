@@ -1,8 +1,8 @@
 """{{APP_NAME}} entry — serves a FastHTML UI in a native OS window."""
 
-from deskforge import create_ui, run_project
+from fasthtml_desktop import create_ui, run_project
 from fasthtml.common import Button, Div, H1, Input, P
-from deskforge import api_method
+from fasthtml_desktop import api_method
 
 app, rt = create_ui("{{APP_NAME}}")
 
@@ -11,7 +11,7 @@ app, rt = create_ui("{{APP_NAME}}")
 def index():
     return Div(
         H1("{{APP_NAME}}"),
-        P("Powered by DeskForge — PyWebView + FastHTML + FastAPI + FastMCP"),
+        P("Powered by FastHTML-Desktop — PyWebView + FastHTML + FastAPI + FastMCP"),
         Input(id="name", placeholder="Your name"),
         Button("Greet", onclick=(
             "forge.call('greet',{name:document.getElementById('name').value})"

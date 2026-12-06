@@ -1,4 +1,4 @@
-"""``python -m deskforge`` entry point."""
+"""``python -m fasthtml_desktop`` entry point."""
 
 from .cli import main
 

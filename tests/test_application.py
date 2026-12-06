@@ -1,9 +1,9 @@
-"""Application assembly contract — PPX lifecycle + DeskForge ASGI serving."""
+"""Application assembly contract — PPX lifecycle + FastHTML-Desktop ASGI serving."""
 
 import pytest
 
-from deskforge.application import Application
-from deskforge.settings import Settings
+from fasthtml_desktop.application import Application
+from fasthtml_desktop.settings import Settings
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_system_info_returns_app_metadata(app):
 
 
 def test_register_api_exposes_decorated_method(app):
-    from deskforge import api_method
+    from fasthtml_desktop import api_method
     class Api:
         @api_method("biz.ping")
         def ping(self):

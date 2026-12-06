@@ -2,8 +2,8 @@
 
 import pytest
 
-from deskforge.bridge import BridgeError
-from deskforge.storage import JsonStorage
+from fasthtml_desktop.bridge import BridgeError
+from fasthtml_desktop.storage import JsonStorage
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-# Scaffold a new DeskForge app by copying the bundled template (no codegen).
+# Scaffold a new FastHTML-Desktop app by copying the bundled template (no codegen).
 """New-project command."""
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-# [vendored from kuailexiaozixin/PPX (AGPL-3.0)] Adapted: package renamed ppx_py -> deskforge; attribution preserved.
+# [vendored from kuailexiaozixin/PPX (AGPL-3.0)] Adapted: package renamed ppx_py -> fasthtml_desktop; attribution preserved.
 # Source: https://github.com/kuailexiaozixin/PPX
-"""Generate PyInstaller spec inside build/cache (vendored from DeskForge)."""
+"""Generate PyInstaller spec inside build/cache (vendored from FastHTML-Desktop)."""
 from __future__ import annotations
 
 import platform
@@ -13,7 +13,7 @@ def create_entry(root: Path) -> Path:
     cache.mkdir(parents=True, exist_ok=True)
     entry = cache / "forge_entry.py"
     entry.write_text(
-        "from deskforge.runtime import run_project\n\n"
+        "from fasthtml_desktop.runtime import run_project\n\n"
         "if __name__ == '__main__':\n"
         "    run_project()\n",
         encoding="utf-8",

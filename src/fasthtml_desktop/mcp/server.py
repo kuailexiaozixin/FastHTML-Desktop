@@ -1,4 +1,4 @@
-"""FastMCP server exposure for DeskForge applications.
+"""FastMCP server exposure for FastHTML-Desktop applications.
 
 [composed from fastmcp skill + wesktop mcp.py roles] Expose registered
 @api_method methods as MCP tools, filtered by the wesktop-derived role registry.
@@ -26,7 +26,7 @@ def build_mcp_server(settings: Any, methods: dict[str, Callable[..., Any]], *, r
         from fastmcp import FastMCP
         from fastmcp.tools import Tool
     except ImportError as exc:  # pragma: no cover
-        raise RuntimeError("FastMCP 未安装，请 pip install deskforge[mcp]") from exc
+        raise RuntimeError("FastMCP 未安装，请 pip install fasthtml_desktop[mcp]") from exc
 
     server = FastMCP(settings.project.name)
     active = resolve_role(role)
@@ -37,7 +37,7 @@ def build_mcp_server(settings: Any, methods: dict[str, Callable[..., Any]], *, r
         tool = Tool.from_function(
             fn,
             name=_tool_name(rpc_name),
-            description=fn.__doc__ or f"DeskForge tool: {rpc_name}",
+            description=fn.__doc__ or f"FastHTML-Desktop tool: {rpc_name}",
         )
         server.add_tool(tool)
 

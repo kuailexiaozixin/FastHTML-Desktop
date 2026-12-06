@@ -2,8 +2,8 @@
 
 import pytest
 
-from deskforge.instance import InstanceAlreadyRunning, InstanceLock
-from deskforge.mcp.roles import ROLES, DEFAULT_ROLE, role
+from fasthtml_desktop.instance import InstanceAlreadyRunning, InstanceLock
+from fasthtml_desktop.mcp.roles import ROLES, DEFAULT_ROLE, role
 
 
 # --- InstanceLock (PPX) -----------------------------------------------------
@@ -70,7 +70,7 @@ def test_implementor_can_write_but_not_deploy():
 def test_fetch_build_id_parses_json(monkeypatch):
     import io
     import json
-    import deskforge.desktop.runtime_bridge as rb
+    import fasthtml_desktop.desktop.runtime_bridge as rb
 
     class Resp:
         status = 200
@@ -84,7 +84,7 @@ def test_fetch_build_id_parses_json(monkeypatch):
 
 
 def test_fetch_build_id_returns_none_on_failure(monkeypatch):
-    import deskforge.desktop.runtime_bridge as rb
+    import fasthtml_desktop.desktop.runtime_bridge as rb
     def boom(*a, **k):
         raise OSError("offline")
     monkeypatch.setattr(rb.urllib.request, "urlopen", boom)

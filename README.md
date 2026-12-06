@@ -1,22 +1,22 @@
-# DeskForge
+# FastHTML-Desktop
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
 **A lean, full-stack Python desktop application framework.**
 
-DeskForge assembles proven open-source code into one coherent framework built on
+FastHTML-Desktop assembles proven open-source code into one coherent framework built on
 **PyWebView + FastHTML + FastAPI + FastMCP + PyInstaller**. The native window uses
 the OS's own WebView — no bundled Chromium, no JavaScript build step required.
 
-> DeskForge is an *assembly framework*: its core machinery is vendored from
+> FastHTML-Desktop is an *assembly framework*: its core machinery is vendored from
 > established projects (PPX, wesktop) and wired together with FastHTML/FastAPI/
 > FastMCP. Every borrowed file carries upstream attribution. See
 > [PROVENANCE.md](PROVENANCE.md) and
 > [docs/ARCHITECTURE-MAPPING.md](docs/ARCHITECTURE-MAPPING.md).
 
-## Why DeskForge
+## Why FastHTML-Desktop
 
-| | DeskForge | Electron | Tauri |
+| | FastHTML-Desktop | Electron | Tauri |
 |---|---|---|---|
 | Language | Python | JavaScript | Rust |
 | Runtime | System WebView + CPython | Bundled Chromium + Node | System WebView + Rust binary |
@@ -28,8 +28,8 @@ the OS's own WebView — no bundled Chromium, no JavaScript build step required.
 ## Install
 
 ```bash
-pip install deskforge            # core
-pip install "deskforge[all]"     # + FastHTML, FastMCP, PyInstaller
+pip install fasthtml_desktop            # core
+pip install "fasthtml_desktop[all]"     # + FastHTML, FastMCP, PyInstaller
 ```
 
 ## Quick start
@@ -44,7 +44,7 @@ Business logic lives in `api/api.py`; only `@api_method`-decorated functions are
 exposed to the browser and to MCP agents:
 
 ```python
-from deskforge import api_method
+from fasthtml_desktop import api_method
 
 class Api:
     @api_method("greet")
@@ -65,7 +65,7 @@ Every `@api_method` becomes a FastMCP tool, filtered by role
 (`implementor` / `auditor` / `reviewer` / `deployer`, least-privilege default):
 
 ```python
-from deskforge import Settings, build_mcp_server
+from fasthtml_desktop import Settings, build_mcp_server
 server = build_mcp_server(Settings.load("forge.toml"), methods, role="auditor")
 server.run()  # stdio or HTTP
 ```
@@ -84,6 +84,6 @@ component-by-component correspondence with PPX, wesktop, Electron and Tauri.
 
 ## License
 
-**AGPL-3.0-only.** DeskForge vendors AGPL-licensed code from PPX, so the whole
+**AGPL-3.0-only.** FastHTML-Desktop vendors AGPL-licensed code from PPX, so the whole
 repository is AGPL. MIT-licensed contributions (wesktop) retain their notices.
 See [PROVENANCE.md](PROVENANCE.md).

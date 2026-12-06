@@ -1,5 +1,5 @@
 # [vendored from kuailexiaozixin/PPX (AGPL-3.0)]
-# Adapted: package renamed ppx_py -> deskforge; attribution preserved.
+# Adapted: package renamed ppx_py -> fasthtml_desktop; attribution preserved.
 # Source: https://github.com/kuailexiaozixin/PPX
 # 
 """Cross-platform single-instance lock for desktop applications."""

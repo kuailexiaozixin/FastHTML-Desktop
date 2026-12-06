@@ -2,7 +2,7 @@
 
 import pytest
 
-from deskforge.settings import Settings, SettingsError
+from fasthtml_desktop.settings import Settings, SettingsError
 
 
 def _write_toml(tmp_path, **overrides):

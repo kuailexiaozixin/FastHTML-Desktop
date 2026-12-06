@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from deskforge.mcp.server import build_mcp_server
-from deskforge.settings import Settings
+from fasthtml_desktop.mcp.server import build_mcp_server
+from fasthtml_desktop.settings import Settings
 
 
 @pytest.fixture

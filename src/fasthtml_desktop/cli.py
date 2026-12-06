@@ -1,5 +1,5 @@
 # [adapted from kuailexiaozixin/PPX cli.py (AGPL-3.0)] Source: kuailexiaozixin/PPX"""
-# """DeskForge command line entry point.
+# """FastHTML-Desktop command line entry point.
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ from .commands.dev import run as run_dev
 def _new(args):
     try:
         target = run_new(getattr(args, "name"), getattr(args, "directory", None))
-        print(f"DeskForge 项目已创建: {target}")
+        print(f"FastHTML-Desktop 项目已创建: {target}")
         print(f"下一步: cd {target.name} && forge dev")
         return 0
     except Exception as exc:
@@ -24,8 +24,8 @@ def _new(args):
 
 
 def make_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="forge", description="DeskForge developer tools")
-    parser.add_argument("--version", action="version", version=f"DeskForge {__version__}")
+    parser = argparse.ArgumentParser(prog="forge", description="FastHTML-Desktop developer tools")
+    parser.add_argument("--version", action="version", version=f"FastHTML-Desktop {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     new_parser = commands.add_parser("new", help="创建桌面应用项目")

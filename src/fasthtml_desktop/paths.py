@@ -1,5 +1,5 @@
 # [vendored from kuailexiaozixin/PPX (AGPL-3.0)]
-# Adapted: package renamed ppx_py -> deskforge, ppx.toml -> forge.toml; attribution preserved.
+# Adapted: package renamed ppx_py -> fasthtml_desktop, ppx.toml -> forge.toml; attribution preserved.
 # Source: https://github.com/kuailexiaozixin/PPX
 # 
 """Stable business paths in development and packaged applications."""
@@ -34,10 +34,10 @@ def _safe_child(root: Path, relative: PathValue) -> Path:
     root = root.resolve()
     value = Path(relative)
     if value.is_absolute():
-        raise ValueError("路径必须是相对于 DeskForge 目录的路径")
+        raise ValueError("路径必须是相对于 FastHTML-Desktop 目录的路径")
     target = (root / value).resolve()
     try:
         target.relative_to(root)
     except ValueError as exc:
-        raise ValueError("路径不能离开 DeskForge 管理目录") from exc
+        raise ValueError("路径不能离开 FastHTML-Desktop 管理目录") from exc
     return target

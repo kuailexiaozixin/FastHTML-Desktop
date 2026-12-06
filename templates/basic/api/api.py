@@ -1,6 +1,6 @@
 """Business API — only @api_method functions are exposed to JS and MCP."""
 
-from deskforge import api_method
+from fasthtml_desktop import api_method
 
 
 class Api:

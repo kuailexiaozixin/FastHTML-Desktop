@@ -1,31 +1,31 @@
 """One-off vendoring script: writes the PPX/wesktop source we read via raw into
-the DeskForge tree. Kept in scripts/ for provenance; each file gets an upstream
+the FastHTML-Desktop tree. Kept in scripts/ for provenance; each file gets an upstream
 attribution header. The code bodies are the upstream code verbatim except for
-the package rename ppx_py -> deskforge.
+the package rename ppx_py -> fasthtml_desktop.
 """
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "src" / "deskforge"
+PKG = ROOT / "src" / "fasthtml_desktop"
 
 PPX = "kuailexiaozixin/PPX (AGPL-3.0)"
 WES = "kuailexiaozixin/wesktop (MIT)"
 
-HEADER_PPX = f'"""[vendored from {PPX}]\nAdapted: package renamed ppx_py -> deskforge; attribution preserved.\nSource: https://github.com/kuailexiaozixin/PPX\n"""\n\n'
-HEADER_WES = f'"""[vendored from {WES}]\nAdapted for DeskForge; MIT notice preserved.\nSource: https://github.com/kuailexiaozixin/wesktop\n"""\n\n'
+HEADER_PPX = f'"""[vendored from {PPX}]\nAdapted: package renamed ppx_py -> fasthtml_desktop; attribution preserved.\nSource: https://github.com/kuailexiaozixin/PPX\n"""\n\n'
+HEADER_WES = f'"""[vendored from {WES}]\nAdapted for FastHTML-Desktop; MIT notice preserved.\nSource: https://github.com/kuailexiaozixin/wesktop\n"""\n\n'
 
 
 def write(rel: str, header: str, body: str) -> None:
     p = PKG / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    body = body.replace("ppx_py", "deskforge").replace("PPX", "DeskForge").replace("ppx.toml", "forge.toml")
+    body = body.replace("ppx_py", "fasthtml_desktop").replace("PPX", "FastHTML-Desktop").replace("ppx.toml", "forge.toml")
     p.write_text(header + body.lstrip("\n"), encoding="utf-8")
     print("wrote", p.relative_to(ROOT))
 
 
 # ---------------------------------------------------------------------------
-# PPX bridge.py -> deskforge/bridge/__init__.py
+# PPX bridge.py -> fasthtml_desktop/bridge/__init__.py
 # ---------------------------------------------------------------------------
 write("bridge/__init__.py", HEADER_PPX, r'''
 """A small, stable Python/JavaScript RPC boundary."""
@@ -53,7 +53,7 @@ class BridgeError(Exception):
 def api_method(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Explicitly expose a user method under a stable RPC name."""
     if not name or "." not in name:
-        raise ValueError("DeskForge API 名称必须包含命名空间，例如 user.greet")
+        raise ValueError("FastHTML-Desktop API 名称必须包含命名空间，例如 user.greet")
 
     def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
         setattr(function, "__forge_api_method__", name)
@@ -74,7 +74,7 @@ class Bridge:
 
     def register(self, name: str, handler: Callable[..., Any]) -> None:
         if name in self._methods:
-            raise ValueError(f"DeskForge API 已注册: {name}")
+            raise ValueError(f"FastHTML-Desktop API 已注册: {name}")
         self._methods[name] = handler
 
     def register_api(self, api: object) -> None:
@@ -116,7 +116,7 @@ class Bridge:
         except BridgeError as exc:
             return self._failure(exc.code, str(exc), request_id)
         except Exception:
-            LOGGER.exception("DeskForge Python API 执行失败: method=%s requestId=%s", method, request_id)
+            LOGGER.exception("FastHTML-Desktop Python API 执行失败: method=%s requestId=%s", method, request_id)
             return self._failure("INTERNAL_ERROR", "Python API 执行失败", request_id)
 
     def emit(self, event: str, data: Any) -> None:
@@ -175,7 +175,7 @@ class JavascriptAPI:
 ''')
 
 # ---------------------------------------------------------------------------
-# PPX instance.py -> deskforge/instance.py
+# PPX instance.py -> fasthtml_desktop/instance.py
 # ---------------------------------------------------------------------------
 write("instance.py", HEADER_PPX, r'''
 """Cross-platform single-instance lock for desktop applications."""

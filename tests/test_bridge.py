@@ -10,7 +10,7 @@ Contracts under test (from upstream PPX bridge.py):
 
 import pytest
 
-from deskforge.bridge import Bridge, BridgeError, JavascriptAPI, api_method
+from fasthtml_desktop.bridge import Bridge, BridgeError, JavascriptAPI, api_method
 
 
 class _Api:

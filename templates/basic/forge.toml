@@ -1,4 +1,4 @@
-# {{APP_NAME}} — DeskForge application config
+# {{APP_NAME}} — FastHTML-Desktop application config
 
 name = "{{APP_NAME}}"
 slug = "{{APP_SLUG}}"

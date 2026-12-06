@@ -1,4 +1,4 @@
-# [vendored from kuailexiaozixin/wesktop (MIT)] Adapted for DeskForge; MIT notice preserved.
+# [vendored from kuailexiaozixin/wesktop (MIT)] Adapted for FastHTML-Desktop; MIT notice preserved.
 # Source: https://github.com/kuailexiaozixin/wesktop
 """Agent role registry (vendored from wesktop mcp.py, MIT).
 

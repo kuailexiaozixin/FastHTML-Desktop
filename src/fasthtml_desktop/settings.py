@@ -1,8 +1,8 @@
 # [vendored from kuailexiaozixin/PPX (AGPL-3.0)]
-# Adapted: package renamed ppx_py -> deskforge, ppx.toml -> forge.toml; attribution preserved.
+# Adapted: package renamed ppx_py -> fasthtml_desktop, ppx.toml -> forge.toml; attribution preserved.
 # Source: https://github.com/kuailexiaozixin/PPX
 # 
-"""Typed, instance-scoped DeskForge project settings."""
+"""Typed, instance-scoped FastHTML-Desktop project settings."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ class Settings:
             config_path = base / config_path
         config_path = config_path.resolve()
         if not config_path.is_file():
-            raise SettingsError(f"找不到 DeskForge 配置文件: {config_path}")
+            raise SettingsError(f"找不到 FastHTML-Desktop 配置文件: {config_path}")
         try:
             with config_path.open("rb") as stream:
                 raw = tomllib.load(stream)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from deskforge.commands.new import run as new_project
+from fasthtml_desktop.commands.new import run as new_project
 
 
 def test_scaffold_creates_project_from_template(tmp_path):

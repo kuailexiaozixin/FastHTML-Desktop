@@ -1,7 +1,7 @@
-# Architecture Mapping — four reference projects → DeskForge
+# Architecture Mapping — four reference projects → FastHTML-Desktop
 
 This report maps each reference project's architecture and components to the
-corresponding part of DeskForge. "Borrowed" means the actual source was carried
+corresponding part of FastHTML-Desktop. "Borrowed" means the actual source was carried
 over (see PROVENANCE.md); "Pattern" means the design was followed but the code
 is a different stack (Python vs JS/Rust).
 
@@ -23,9 +23,9 @@ Key conventions: pywebview lazy-imported so headless `serve()` never loads GUI;
 coordinated through the filesystem for cross-process refcounting; least-
 privilege default role (`auditor`).
 
-**DeskForge correspondence:**
+**FastHTML-Desktop correspondence:**
 
-| wesktop component | DeskForge counterpart | Status |
+| wesktop component | FastHTML-Desktop counterpart | Status |
 |---|---|---|
 | `desktop.py` window/handshake | `application.py` `_start_server` + `create_window` + `runtime_bridge.install_focus_poll` | Pattern + borrowed runtime_bridge |
 | `runtime_bridge.py` | `desktop/runtime_bridge.py` | **Borrowed (MIT)** |
@@ -34,7 +34,7 @@ privilege default role (`auditor`).
 | `sdui.py` 40 primitives | not carried (FastHTML serves UI instead) | Replaced by FastHTML |
 | `asgi.py`/`auth.py`/`sse.py` (fastware) | FastAPI provides routes; FastMCP provides tools | Replaced by FastAPI/FastMCP |
 | `cli.py` diagnose/config | `commands/doctor.py` + `cli.py` | Pattern |
-| Lazy imports (PEP 562) | `deskforge/__init__.py` `__getattr__` | Pattern |
+| Lazy imports (PEP 562) | `fasthtml_desktop/__init__.py` `__getattr__` | Pattern |
 
 ---
 
@@ -56,9 +56,9 @@ RPC chain: Web → ppx-js (requestId/timeout) → pywebview `Bridge.call()` → 
 allow-list → business `@api_method`. Framework updates never overwrite `api/`,
 `gui/src/`, `ppx/assets/` (before/after digest check). Three-platform packaging.
 
-**DeskForge correspondence:**
+**FastHTML-Desktop correspondence:**
 
-| PPX component | DeskForge counterpart | Status |
+| PPX component | FastHTML-Desktop counterpart | Status |
 |---|---|---|
 | `bridge.py` | `bridge/__init__.py` | **Borrowed (AGPL)** — full RPC contract |
 | `application.py` | `application.py` | **Borrowed + adapted** (ASGI server instead of Vue dist) |
@@ -86,9 +86,9 @@ context-isolated IPC boundary; `contextIsolation` prevents renderer from
 touching Node globals. Bundles Chromium (~150 MB+). Rich ecosystem:
 BrowserWindow, Menu, Tray, electron-builder, auto-updater.
 
-**DeskForge correspondence:**
+**FastHTML-Desktop correspondence:**
 
-| Electron concept | DeskForge counterpart | Status |
+| Electron concept | FastHTML-Desktop counterpart | Status |
 |---|---|---|
 | Main process (Node, OS access) | Python process (`Application`, full CPython) | Pattern |
 | Renderer process (Chromium) | OS WebView via pywebview (no bundled Chromium) | Pattern — deliberately leaner |
@@ -111,9 +111,9 @@ and command registration; plugins are three-part (Rust code + glue + JS API).
 Bundler produces `.app`/`.dmg`/`.deb`/`.rpm`/`.AppImage`/`.exe`/`.msi`; built-in
 self-updater; no localhost HTTP server (native WebView protocol).
 
-**DeskForge correspondence:**
+**FastHTML-Desktop correspondence:**
 
-| Tauri component | DeskForge counterpart | Status |
+| Tauri component | FastHTML-Desktop counterpart | Status |
 |---|---|---|
 | TAO (window lib) | pywebview window layer | Pattern (Python equivalent) |
 | WRY (system WebView abstraction) | pywebview OS WebView backends (WebView2/WKWebView/WebKitGTK) | Pattern |

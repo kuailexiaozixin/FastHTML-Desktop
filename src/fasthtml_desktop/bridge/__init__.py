@@ -1,5 +1,5 @@
 # [vendored from kuailexiaozixin/PPX (AGPL-3.0)]
-# Adapted: package renamed ppx_py -> deskforge; attribution preserved.
+# Adapted: package renamed ppx_py -> fasthtml_desktop; attribution preserved.
 # Source: https://github.com/kuailexiaozixin/PPX
 # 
 """A small, stable Python/JavaScript RPC boundary."""
@@ -27,7 +27,7 @@ class BridgeError(Exception):
 def api_method(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Explicitly expose a user method under a stable RPC name."""
     if not name or "." not in name:
-        raise ValueError("DeskForge API 名称必须包含命名空间，例如 user.greet")
+        raise ValueError("FastHTML-Desktop API 名称必须包含命名空间，例如 user.greet")
 
     def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
         setattr(function, "__forge_api_method__", name)
@@ -48,7 +48,7 @@ class Bridge:
 
     def register(self, name: str, handler: Callable[..., Any]) -> None:
         if name in self._methods:
-            raise ValueError(f"DeskForge API 已注册: {name}")
+            raise ValueError(f"FastHTML-Desktop API 已注册: {name}")
         self._methods[name] = handler
 
     def register_api(self, api: object) -> None:
@@ -90,7 +90,7 @@ class Bridge:
         except BridgeError as exc:
             return self._failure(exc.code, str(exc), request_id)
         except Exception:
-            LOGGER.exception("DeskForge Python API 执行失败: method=%s requestId=%s", method, request_id)
+            LOGGER.exception("FastHTML-Desktop Python API 执行失败: method=%s requestId=%s", method, request_id)
             return self._failure("INTERNAL_ERROR", "Python API 执行失败", request_id)
 
     def emit(self, event: str, data: Any) -> None:

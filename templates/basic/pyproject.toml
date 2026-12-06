@@ -1,10 +1,10 @@
 [project]
 name = "{{APP_SLUG}}"
 version = "0.1.0"
-description = "A DeskForge desktop application"
+description = "A FastHTML-Desktop desktop application"
 requires-python = ">=3.10"
 dependencies = [
-    "deskforge>=0.1.0",
+    "fasthtml_desktop>=0.1.0",
     "pywebview>=6.2",
     "uvicorn>=0.30",
     "fastapi>=0.110",

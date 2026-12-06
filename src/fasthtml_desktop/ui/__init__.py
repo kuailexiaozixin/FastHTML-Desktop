@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 
-def create_ui(title: str = "DeskForge", *, headers: tuple[Any, ...] = ()) -> tuple[Any, Any]:
+def create_ui(title: str = "FastHTML-Desktop", *, headers: tuple[Any, ...] = ()) -> tuple[Any, Any]:
     """Create a FastHTML app + router with the pywebview bridge bootstrap script.
 
     Usage::

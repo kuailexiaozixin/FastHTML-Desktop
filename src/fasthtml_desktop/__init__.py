@@ -1,11 +1,11 @@
-# """DeskForge — a lean Python desktop application framework.
+# """FastHTML-Desktop — a lean Python desktop application framework.
 #
 # PyWebView (native OS WebView) + FastHTML/FastAPI (UI & HTTP) + FastMCP (agent
 # tools) + PyInstaller (packaging), assembled from proven open-source code.
 #
 # Heavy/optional machinery is imported lazily so a plain import stays cheap.
 # """
-"""DeskForge public API."""
+"""FastHTML-Desktop public API."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ _LAZY = {
 def __getattr__(name: str) -> object:
     mod = _LAZY.get(name)
     if mod is None:
-        raise AttributeError(f"module 'deskforge' has no attribute {name!r}")
+        raise AttributeError(f"module 'fasthtml_desktop' has no attribute {name!r}")
     value = getattr(importlib.import_module(mod, __name__), name)
     globals()[name] = value
     return value

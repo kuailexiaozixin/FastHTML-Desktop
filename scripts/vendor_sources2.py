@@ -5,17 +5,17 @@ settings. All bodies are the upstream source verbatim (package rename only).
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "src" / "deskforge"
+PKG = ROOT / "src" / "fasthtml_desktop"
 PPX = "kuailexiaozixin/PPX (AGPL-3.0)"
 WES = "kuailexiaozixin/wesktop (MIT)"
-HP = f'"""[vendored from {PPX}] Adapted: package renamed ppx_py -> deskforge; attribution preserved.\nSource: https://github.com/kuailexiaozixin/PPX """\n\n'
-HW = f'"""[vendored from {WES}] Adapted for DeskForge; MIT notice preserved.\nSource: https://github.com/kuailexiaozixin/wesktop """\n\n'
+HP = f'"""[vendored from {PPX}] Adapted: package renamed ppx_py -> fasthtml_desktop; attribution preserved.\nSource: https://github.com/kuailexiaozixin/PPX """\n\n'
+HW = f'"""[vendored from {WES}] Adapted for FastHTML-Desktop; MIT notice preserved.\nSource: https://github.com/kuailexiaozixin/wesktop """\n\n'
 
 
 def write(rel, header, body):
     p = PKG / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    body = body.replace("ppx_py", "deskforge").replace("PPX", "DeskForge").replace("ppx.toml", "forge.toml")
+    body = body.replace("ppx_py", "fasthtml_desktop").replace("PPX", "FastHTML-Desktop").replace("ppx.toml", "forge.toml")
     p.write_text(header + body.lstrip("\n"), encoding="utf-8")
     print("wrote", p.relative_to(ROOT))
 
@@ -336,7 +336,7 @@ def create_entry(root: Path) -> Path:
     cache.mkdir(parents=True, exist_ok=True)
     entry = cache / "forge_entry.py"
     entry.write_text(
-        "from deskforge.runtime import run_project\n\n"
+        "from fasthtml_desktop.runtime import run_project\n\n"
         "if __name__ == '__main__':\n"
         "    run_project()\n",
         encoding="utf-8",

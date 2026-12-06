@@ -1,12 +1,12 @@
 # [adapted from kuailexiaozixin/PPX application.py (AGPL-3.0)]
 # Source: https://github.com/kuailexiaozixin/PPX
 # 
-# DeskForge difference: the window loads a locally served FastHTML/FastAPI ASGI
+# FastHTML-Desktop difference: the window loads a locally served FastHTML/FastAPI ASGI
 # app (system WebView, no bundled Chromium) instead of a built Vue dist. The
 # uvicorn thread + daemon exit pattern follows the fasthtml-desktop skill's
 # battle-tested integration notes.
 # 
-"""DeskForge application lifecycle — PPX lifecycle + FastHTML/FastAPI serving."""
+"""FastHTML-Desktop application lifecycle — PPX lifecycle + FastHTML/FastAPI serving."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ class Application:
         for name, handler in methods.items():
             self.bridge.register(name, handler)
 
-    # --- ASGI / server (DeskForge addition) ---------------------------------
+    # --- ASGI / server (FastHTML-Desktop addition) ---------------------------------
 
     def build_asgi(self) -> Any:
         """Return the ASGI app; build a minimal FastAPI one if none supplied."""
@@ -84,7 +84,7 @@ class Application:
 
         @app.get("/__forge/version")
         def version():
-            return {"build_id": self.settings.project.version, "framework": "deskforge"}
+            return {"build_id": self.settings.project.version, "framework": "fasthtml_desktop"}
 
         self.asgi_app = app
         return app
