@@ -21,6 +21,7 @@ env/
 .env.*
 *.token
 *_token.txt
+.sesskey
 
 # Editors / OS
 .vscode/
