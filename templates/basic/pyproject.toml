@@ -1,0 +1,15 @@
+[project]
+name = "{{APP_SLUG}}"
+version = "0.1.0"
+description = "A DeskForge desktop application"
+requires-python = ">=3.10"
+dependencies = [
+    "deskforge>=0.1.0",
+    "pywebview>=6.2",
+    "uvicorn>=0.30",
+    "fastapi>=0.110",
+    "fasthtml>=0.12",
+]
+
+[project.optional-dependencies]
+mcp = ["fastmcp>=2.0"]

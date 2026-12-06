@@ -1,0 +1,49 @@
+# {{APP_NAME}} — DeskForge application config
+
+name = "{{APP_NAME}}"
+slug = "{{APP_SLUG}}"
+version = "0.1.0"
+identifier = "com.example.{{APP_SLUG}}"
+developer = "Developer"
+description = "{{APP_NAME}} desktop application"
+website = ""
+windowsAppId = "F35003AB-441A-C0A6-4527-937E6A02F789"
+format = 6
+
+[window]
+widthRatio = 0.6667
+heightRatio = 0.8
+minWidthRatio = 0.5
+minHeightRatio = 0.5
+resizable = true
+fullscreen = false
+alwaysOnTop = false
+confirmClose = false
+backgroundColor = "#FFFFFF"
+
+[development]
+port = 5173
+
+[storage]
+filename = "storage.json"
+
+[application]
+singleInstance = true
+
+[python]
+modules = ["api.api"]
+
+[paths]
+frontend = "gui"
+resources = "api/resources"
+assets = "forge/assets"
+
+[compatibility]
+pythonApi = "1.0"
+javascriptApi = "1.0"
+dataSchema = "1"
+
+[framework]
+python = "0.1.0"
+javascript = "0.1.0"
+channel = "stable"

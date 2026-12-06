@@ -1,0 +1,89 @@
+# DeskForge
+
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+
+**A lean, full-stack Python desktop application framework.**
+
+DeskForge assembles proven open-source code into one coherent framework built on
+**PyWebView + FastHTML + FastAPI + FastMCP + PyInstaller**. The native window uses
+the OS's own WebView — no bundled Chromium, no JavaScript build step required.
+
+> DeskForge is an *assembly framework*: its core machinery is vendored from
+> established projects (PPX, wesktop) and wired together with FastHTML/FastAPI/
+> FastMCP. Every borrowed file carries upstream attribution. See
+> [PROVENANCE.md](PROVENANCE.md) and
+> [docs/ARCHITECTURE-MAPPING.md](docs/ARCHITECTURE-MAPPING.md).
+
+## Why DeskForge
+
+| | DeskForge | Electron | Tauri |
+|---|---|---|---|
+| Language | Python | JavaScript | Rust |
+| Runtime | System WebView + CPython | Bundled Chromium + Node | System WebView + Rust binary |
+| UI | FastHTML (server-rendered, HTMX) | React/Vue/etc. | Any web framework |
+| Local API | FastAPI (ASGI, OpenAPI) | Node IPC | Rust commands |
+| Agent tools | FastMCP (role-filtered) | — | — |
+| Bundle | ~tens of KB + deps | 150 MB+ | tiny (compiled Rust) |
+
+## Install
+
+```bash
+pip install deskforge            # core
+pip install "deskforge[all]"     # + FastHTML, FastMCP, PyInstaller
+```
+
+## Quick start
+
+```bash
+forge new MyApp
+cd myapp
+forge dev        # local FastAPI server + native window
+```
+
+Business logic lives in `api/api.py`; only `@api_method`-decorated functions are
+exposed to the browser and to MCP agents:
+
+```python
+from deskforge import api_method
+
+class Api:
+    @api_method("greet")
+    def greet(self, name: str = "world") -> dict:
+        return {"message": f"Hello, {name}"}
+```
+
+From the browser:
+
+```javascript
+await window.pywebview.api.call("greet", { name: "Loomy" });
+// -> { ok: true, data: {...}, error: null, requestId: "..." }
+```
+
+## MCP agents
+
+Every `@api_method` becomes a FastMCP tool, filtered by role
+(`implementor` / `auditor` / `reviewer` / `deployer`, least-privilege default):
+
+```python
+from deskforge import Settings, build_mcp_server
+server = build_mcp_server(Settings.load("forge.toml"), methods, role="auditor")
+server.run()  # stdio or HTTP
+```
+
+## Packaging
+
+```bash
+forge build          # PyInstaller one-file-ish (spec generated in build/cache)
+forge build --console
+```
+
+## Architecture
+
+See [docs/ARCHITECTURE-MAPPING.md](docs/ARCHITECTURE-MAPPING.md) for the
+component-by-component correspondence with PPX, wesktop, Electron and Tauri.
+
+## License
+
+**AGPL-3.0-only.** DeskForge vendors AGPL-licensed code from PPX, so the whole
+repository is AGPL. MIT-licensed contributions (wesktop) retain their notices.
+See [PROVENANCE.md](PROVENANCE.md).

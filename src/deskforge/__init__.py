@@ -1,0 +1,53 @@
+# """DeskForge — a lean Python desktop application framework.
+#
+# PyWebView (native OS WebView) + FastHTML/FastAPI (UI & HTTP) + FastMCP (agent
+# tools) + PyInstaller (packaging), assembled from proven open-source code.
+#
+# Heavy/optional machinery is imported lazily so a plain import stays cheap.
+# """
+"""DeskForge public API."""
+
+from __future__ import annotations
+
+import importlib
+
+from .settings import Settings, SettingsError
+
+__version__ = "0.1.0"
+
+_LAZY = {
+    "Application": ".application",
+    "Bridge": ".bridge",
+    "BridgeError": ".bridge",
+    "api_method": ".bridge",
+    "JavascriptAPI": ".bridge",
+    "InstanceLock": ".instance",
+    "JsonStorage": ".storage",
+    "SystemService": ".services",
+    "create_application": ".runtime",
+    "run_project": ".runtime",
+    "resource_path": ".paths",
+    "app_data_path": ".paths",
+    "build_mcp_server": ".mcp.server",
+    "ROLES": ".mcp.roles",
+    "create_ui": ".ui",
+}
+
+
+def __getattr__(name: str) -> object:
+    mod = _LAZY.get(name)
+    if mod is None:
+        raise AttributeError(f"module 'deskforge' has no attribute {name!r}")
+    value = getattr(importlib.import_module(mod, __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY))
+
+
+__all__ = ["__version__", "Settings", "SettingsError", "Application", "Bridge",
+           "BridgeError", "api_method", "JavascriptAPI", "InstanceLock",
+           "JsonStorage", "SystemService", "create_application", "run_project",
+           "resource_path", "app_data_path", "build_mcp_server", "ROLES", "create_ui"]
