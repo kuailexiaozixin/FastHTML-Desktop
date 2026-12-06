@@ -13,6 +13,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, Optional
 
 LOGGER = logging.getLogger(__name__)
@@ -42,6 +43,11 @@ class Bridge:
     def __init__(self) -> None:
         self._methods: dict[str, Callable[..., Any]] = {}
         self._window: Any = None
+
+    @property
+    def methods(self) -> Mapping[str, Callable[..., Any]]:
+        """Read-only view of registered RPC handlers (public integration point)."""
+        return MappingProxyType(self._methods)
 
     def set_window(self, window: Any) -> None:
         self._window = window

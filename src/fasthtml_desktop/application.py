@@ -1,23 +1,20 @@
 # [adapted from kuailexiaozixin/PPX application.py (AGPL-3.0)]
 # Source: https://github.com/kuailexiaozixin/PPX
-# 
-# FastHTML-Desktop difference: the window loads a locally served FastHTML/FastAPI ASGI
-# app (system WebView, no bundled Chromium) instead of a built Vue dist. The
-# uvicorn thread + daemon exit pattern follows the fasthtml-desktop skill's
-# battle-tested integration notes.
-# 
+#
+# FastHTML-Desktop difference: the window loads a locally served FastHTML/FastAPI
+# ASGI app (system WebView, no bundled Chromium) instead of a built Vue dist.
+# ASGI/uvicorn concerns live in server.py; this module orchestrates lifecycle.
 """FastHTML-Desktop application lifecycle — PPX lifecycle + FastHTML/FastAPI serving."""
 
 from __future__ import annotations
 
-import mimetypes
 import os
 import platform
 import threading
-import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Union
+from typing import Any, Union
 
+from . import server
 from .bridge import Bridge, JavascriptAPI
 from .instance import InstanceLock
 from .services import SystemService
@@ -100,77 +97,23 @@ class Application:
         for name, handler in methods.items():
             self.bridge.register(name, handler)
 
-    # --- ASGI / server (FastHTML-Desktop addition) ---------------------------------
+    # --- ASGI / server: delegated to server.py (separation of concerns) -----------
 
     def build_asgi(self) -> Any:
-        """Return the ASGI app: FastHTML UI + a mounted FastAPI sub-app.
+        """Return the ASGI app (FastHTML UI + mounted FastAPI /api).
 
-        FastHTML and FastAPI are compatible (both Starlette-based) and COEXIST:
-        FastHTML serves server-rendered pages at the root, while a FastAPI
-        sub-app mounted at ``/api`` provides JSON APIs / OpenAPI / docs.
-        Framework health/version live at the root. A caller-supplied ASGI app
-        still wins. If FastHTML is absent, fall back to a bare FastAPI app.
+        Construction lives in :mod:`fasthtml_desktop.server`; Application only
+        caches the result. Public API is unchanged.
         """
-        if self.asgi_app is not None:
-            return self.asgi_app
-
-        from fastapi import FastAPI
-
-        api = FastAPI(title=self.settings.project.name + " API",
-                      version=self.settings.project.version)
-        # Endpoints that belong to the HTTP/API layer live on the FastAPI sub-app.
-        @api.get("/health")
-        def _api_health():
-            return {"status": "ok", "app": self.settings.project.name}
-
-        try:
-            from .ui import create_ui
-
-            app, rt = create_ui(self.settings.project.name)
-            app.mount("/api", api)  # FastAPI coexists with FastHTML
-
-            @rt("/__forge/health")
-            def _health():
-                return {"status": "ok", "app": self.settings.project.name}
-
-            @rt("/__forge/version")
-            def _version():
-                return {"build_id": self.settings.project.version,
-                        "framework": "fasthtml_desktop"}
-        except ImportError:  # pragma: no cover - FastHTML is an optional extra
-            app = api
-            @app.get("/__forge/health")
-            def _health():
-                return {"status": "ok", "app": self.settings.project.name}
-
-            @app.get("/__forge/version")
-            def _version():
-                return {"build_id": self.settings.project.version,
-                        "framework": "fasthtml_desktop"}
-
-        self.asgi_app = app
-        return app
+        self.asgi_app = server.build_asgi_app(self.settings, asgi_app=self.asgi_app)
+        return self.asgi_app
 
     def _start_server(self) -> None:
         """Start uvicorn in a daemon thread and wait for readiness."""
-        import uvicorn
-
-        def _serve() -> None:
-            uvicorn.run(self.build_asgi(), host="127.0.0.1", port=self._port, reload=False)
-
-        self._server_thread = threading.Thread(target=_serve, daemon=True, name="forge-server")
-        self._server_thread.start()
-        url = f"http://127.0.0.1:{self._port}/__forge/health"
-        deadline_ticks = 60
-        for _ in range(deadline_ticks):
-            try:
-                with urllib.request.urlopen(url, timeout=1) as resp:
-                    if resp.status == 200:
-                        return
-            except Exception:
-                pass
-            threading.Event().wait(0.25)
-        raise RuntimeError(f"本地服务未能在 {url} 就绪")
+        url = f"http://127.0.0.1:{self._port}{server.HEALTH_PATH}"
+        self._server_thread = server.start_background(
+            self.build_asgi(), port=self._port, health_url=url
+        )
 
     # --- run ----------------------------------------------------------------
 
@@ -219,13 +162,12 @@ class Application:
 
     def serve(self) -> None:
         """Headless mode: ASGI server only, no GUI (CI / browser preview)."""
-        import uvicorn
-        uvicorn.run(self.build_asgi(), host="127.0.0.1", port=self._port, reload=False)
+        server.serve(self.build_asgi(), port=self._port)
 
     def mcp_server(self, *, role: str | None = None) -> Any:
         """Expose registered @api_method methods as FastMCP tools (role-filtered)."""
         from .mcp.server import build_mcp_server
-        return build_mcp_server(self.settings, self.bridge._methods, role=role)
+        return build_mcp_server(self.settings, self.bridge.methods, role=role)
 
     def _on_shown(self, *_args: Any) -> None:
         self.storage.initialize()

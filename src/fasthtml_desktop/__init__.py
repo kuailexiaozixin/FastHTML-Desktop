@@ -1,11 +1,9 @@
-# """FastHTML-Desktop — a lean Python desktop application framework.
-#
-# PyWebView (native OS WebView) + FastHTML/FastAPI (UI & HTTP) + FastMCP (agent
-# tools) + PyInstaller (packaging), assembled from proven open-source code.
-#
-# Heavy/optional machinery is imported lazily so a plain import stays cheap.
-# """
-"""FastHTML-Desktop public API."""
+"""FastHTML-Desktop public API.
+
+PyWebView (native OS WebView) + FastHTML/FastAPI (UI & HTTP) + FastMCP (agent
+tools) + PyInstaller (packaging), assembled from proven open-source code.
+Heavy/optional machinery is imported lazily so a plain import stays cheap.
+"""
 
 from __future__ import annotations
 

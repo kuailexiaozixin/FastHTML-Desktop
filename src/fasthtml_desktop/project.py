@@ -1,5 +1,5 @@
-# [adapted from kuailexiaozixin/PPX project.py + commands/doctor.py (AGPL-3.0)] Source: kuailexiaozixin/PPX"""
-# """Project root discovery and settings loading.
+# [adapted from kuailexiaozixin/PPX (AGPL-3.0)] Source: https://github.com/kuailexiaozixin/PPX
+"""Project root discovery and settings loading."""
 from __future__ import annotations
 
 from pathlib import Path

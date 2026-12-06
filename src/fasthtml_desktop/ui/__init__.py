@@ -1,10 +1,9 @@
-# [composed from fasthtml-desktop skill: integration-patterns.md + pywebview-shell.md]"""
-# """Optional FastHTML UI helpers and the canonical main.py shell.
-# 
-# FastHTML is server-rendered (no static HTML on disk), so the native window
-# loads the local ASGI URL. These helpers are thin; they wrap fasthtml.common.
-# 
-"""FastHTML UI integration helpers."""
+# [composed from fasthtml-desktop skill: integration-patterns.md + pywebview-shell.md]
+"""Optional FastHTML UI helpers and the canonical main.py shell.
+
+FastHTML is server-rendered (no static HTML on disk), so the native window
+loads the local ASGI URL. These helpers are thin; they wrap fasthtml.common.
+"""
 
 from __future__ import annotations
 

@@ -2,7 +2,6 @@
 
 from fasthtml_desktop import create_ui, run_project
 from fasthtml.common import Button, Div, H1, Input, P
-from fasthtml_desktop import api_method
 
 app, rt = create_ui("{{APP_NAME}}")
 
@@ -20,12 +19,6 @@ def index():
         )),
         P(id="out"),
     )
-
-
-class Api:
-    @api_method("user.greet")
-    def greet(self, name: str = "world") -> dict:
-        return {"message": f"Hello, {name}!"}
 
 
 if __name__ == "__main__":

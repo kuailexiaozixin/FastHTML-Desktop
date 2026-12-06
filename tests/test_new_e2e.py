@@ -4,6 +4,8 @@ test_new.py only checked files existed and placeholders were replaced — it nev
 loaded the generated config, so a broken template passed as green. This pins
 that a scaffolded project is actually usable end-to-end.
 """
+import sys
+
 import pytest
 
 from fasthtml_desktop.commands.new import run as new_project
@@ -36,7 +38,12 @@ def test_generated_app_py_importable(project, monkeypatch):
 
 def test_generated_project_modules_importable(project, monkeypatch):
     # forge.toml declares python.modules = ["api.api"], runtime imports it.
+    # The template uses module-level @api_method functions (PPX register contract),
+    # so assert the decorated function, not a class.
     import importlib
     monkeypatch.syspath_prepend(str(project))
+    for key in [k for k in sys.modules if k == "api" or k.startswith("api.")]:
+        del sys.modules[key]
     mod = importlib.import_module("api.api")
-    assert hasattr(mod, "Api")
+    assert callable(mod.greet)
+    assert getattr(mod.greet, "__forge_api_method__", None) == "user.greet"

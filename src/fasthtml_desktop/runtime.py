@@ -1,5 +1,5 @@
-# [adapted from kuailexiaozixin/PPX runtime.py (AGPL-3.0)] Source: kuailexiaozixin/PPX"""
-# """Framework-owned application bootstrap.
+# [adapted from kuailexiaozixin/PPX (AGPL-3.0)] Source: https://github.com/kuailexiaozixin/PPX
+"""Framework-owned application bootstrap."""
 from __future__ import annotations
 
 import importlib
