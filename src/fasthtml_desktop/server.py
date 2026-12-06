@@ -18,15 +18,29 @@ VERSION_PATH = "/__forge/version"
 API_PREFIX = "/api"
 
 
-def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
-    """Build the ASGI app: FastHTML UI + mounted FastAPI sub-app.
+_FORGE_MOUNT = "/__forge"
+_MOUNTED_MARK = "_fasthtml_desktop_framework_mounted"
 
-    A caller-supplied ASGI app wins. Falls back to a bare FastAPI app when
-    FastHTML is not installed (optional extra).
-    """
-    if asgi_app is not None:
-        return asgi_app
 
+def _framework_probe_app(settings: Settings):
+    """Internal FastAPI sub-app providing health/version for startup握手 & runtime_bridge."""
+    from fastapi import FastAPI
+
+    probe = FastAPI(title="fasthtml-desktop-probe")
+
+    @probe.get("/health")
+    def _health():
+        return {"status": "ok", "app": settings.project.name}
+
+    @probe.get("/version")
+    def _version():
+        return {"build_id": settings.project.version, "framework": "fasthtml_desktop"}
+
+    return probe
+
+
+def _api_app(settings: Settings):
+    """FastAPI JSON-API sub-app mounted at /api (OpenAPI / docs / health)."""
     from fastapi import FastAPI
 
     api = FastAPI(title=settings.project.name + " API", version=settings.project.version)
@@ -35,29 +49,49 @@ def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
     def _api_health():
         return {"status": "ok", "app": settings.project.name}
 
+    return api
+
+
+def _mount_framework_capabilities(app: Any, settings: Settings) -> None:
+    """Mount the framework's two internal sub-apps onto an ASGI app, idempotently.
+
+    - ``/__forge`` : health/version probes (startup readiness + runtime_bridge)
+    - ``/api``     : FastAPI JSON API + OpenAPI + docs (documented contract)
+
+    Without this, the REAL `forge dev` flow (app.py passes its own FastHTML app)
+    lost BOTH the readiness probe (startup timeout) and the documented /api
+    OpenAPI surface. Only acts on real Starlette-style apps exposing mount();
+    plain sentinels (tests) are left untouched. The mark keeps repeated build_asgi
+    calls from double-mounting the same prefixes.
+    """
+    if getattr(app, _MOUNTED_MARK, False) or not hasattr(app, "mount"):
+        return
+    app.mount(_FORGE_MOUNT, _framework_probe_app(settings))
+    app.mount(API_PREFIX, _api_app(settings))
+    setattr(app, _MOUNTED_MARK, True)
+
+
+def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
+    """Build the ASGI app: FastHTML UI + mounted FastAPI sub-app.
+
+    A caller-supplied ASGI app wins (same object returned); framework capabilities
+    (health/version probes + /api OpenAPI) are mounted onto it so startup readiness
+    and the documented REST surface both work in the real `forge dev` flow.
+    Falls back to a FastAPI app when FastHTML is not installed (optional extra).
+    """
+    if asgi_app is not None:
+        _mount_framework_capabilities(asgi_app, settings)
+        return asgi_app
+
     try:
         from .ui import create_ui
 
-        app, rt = create_ui(settings.project.name)
-        app.mount(API_PREFIX, api)
-
-        @rt(HEALTH_PATH)
-        def _health():
-            return {"status": "ok", "app": settings.project.name}
-
-        @rt(VERSION_PATH)
-        def _version():
-            return {"build_id": settings.project.version, "framework": "fasthtml_desktop"}
+        app, _rt = create_ui(settings.project.name)
+        _mount_framework_capabilities(app, settings)
     except ImportError:  # pragma: no cover - FastHTML is an optional extra
-        app = api
-
-        @app.get(HEALTH_PATH)
-        def _health():
-            return {"status": "ok", "app": settings.project.name}
-
-        @app.get(VERSION_PATH)
-        def _version():
-            return {"build_id": settings.project.version, "framework": "fasthtml_desktop"}
+        # No FastHTML: the API app itself becomes the root, probes still mounted.
+        app = _api_app(settings)
+        _mount_framework_capabilities(app, settings)
 
     return app
 

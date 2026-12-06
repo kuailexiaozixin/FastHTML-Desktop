@@ -28,7 +28,7 @@
 - CLI 所有子命令（new/doctor/build/dev/icon）解析正常。
 
 ## 反复核验
-- compileall 全过；`python -m pytest` **239 passed**；每个测试文件单独跑全绿（无顺序依赖）。
+- compileall 全过；`python -m pytest` 全绿（总数以实跑为准，不写死）；每个测试文件单独跑全绿（无顺序依赖）。
 - 新增测试文件：test_wiring_audit2 / test_build_wiring / test_untested_paths。
 - 工作区无内嵌克隆/下载残留；无凭证/密码入库；.git/.pytest_cache/__pycache__ 均在 .gitignore。
 

@@ -29,10 +29,15 @@ def test_core_apis_registered(app):
 
 
 def test_build_asgi_returns_fastapi_with_health_and_version(app):
+    from fastapi.testclient import TestClient
     asgi = app.build_asgi()
-    paths = {getattr(r, "path", "") for r in asgi.routes}
-    assert "/__forge/health" in paths
-    assert "/__forge/version" in paths
+    # Health/version now live in a mounted /__forge sub-app; assert through real
+    # HTTP requests rather than brittle route introspection (per fasthtml-desktop
+    # skill: don't write fragile structural tests).
+    client = TestClient(asgi)
+    assert client.get("/__forge/health").status_code == 200
+    assert client.get("/__forge/version").status_code == 200
+    assert client.get("/api/openapi.json").status_code == 200
 
 
 def test_custom_asgi_app_is_reused(app):

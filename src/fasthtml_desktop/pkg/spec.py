@@ -31,11 +31,20 @@ def create_spec(root: Path, settings: Settings, console: bool) -> Path:
     icon = settings.asset_dir / f"logo.{icon_suffix}"
     if not icon.is_file():
         raise FileNotFoundError(f"缺少打包图标: {icon}")
-    if not settings.frontend_dir.is_dir():
-        raise FileNotFoundError(f"缺少前端产物: {settings.frontend_dir}")
-    datas = [(str(settings.frontend_dir), "web"), (str(settings.config_path), ".")]
+    # FastHTML-Desktop is server-rendered: scaffolded apps have NO gui/dist.
+    # Frontend build output is optional — package it only when present (vendored
+    # from PPX which had a Vue dist and hard-required it; that broke every SSR app).
+    datas = [(str(settings.config_path), ".")]
+    if settings.frontend_dir.is_dir():
+        datas.append((str(settings.frontend_dir), "web"))
     if settings.resource_source_dir.is_dir():
         datas.append((str(settings.resource_source_dir), "resources"))
+    # [per fasthtml-desktop skill] FastHTML imports its submodules dynamically; PyInstaller's
+    # static analysis misses them, so a bundled app would raise ModuleNotFoundError at runtime
+    # (while a naive smoke test that only imports the entry stays falsely green).
+    # The PyInstaller spec equivalent of `--collect-submodules fasthtml` is collect_submodules().
+    # pywebview is intentionally NOT added here: it ships its own hook that collects webview/lib,
+    # js and the platform backends (hand-adding it is explicitly discouraged).
     hidden = list(settings.python.modules)
 
     if system == "Linux":
@@ -61,8 +70,10 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, name={settings.p
 """
     spec_path.write_text(
         f"""# -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_submodules
 a = Analysis([{str(entry)!r}], pathex=[{str(root)!r}], binaries=[], datas={datas!r},
-    hiddenimports={hidden!r}, hookspath=[], hooksconfig={{}}, runtime_hooks=[],
+    hiddenimports={hidden!r} + collect_submodules('fasthtml'),
+    hookspath=[], hooksconfig={{}}, runtime_hooks=[],
     excludes=['pygments.formatters.img'], noarchive=False)
 pyz = PYZ(a.pure)
 {executable}
