@@ -36,6 +36,9 @@ them.
 | `src/fasthtml_desktop/storage/json_store.py` | PPX `ppx_py/storage/json_store.py` | atomic JSON key/value storage |
 | `src/fasthtml_desktop/pkg/spec.py` | PPX `ppx_py/packaging/spec.py` | PyInstaller spec generation |
 | `src/fasthtml_desktop/commands/build.py` | PPX `ppx_py/commands/build.py` | build command flow |
+| `src/fasthtml_desktop/commands/icon.py` | PPX `ppx_py/commands/icon.py` | 3-platform icon generation |
+| `src/fasthtml_desktop/pkg/installer.py` | PPX `ppx_py/packaging/installer.py` | 3-platform installer create + verify |
+| `src/fasthtml_desktop/update/application_update.py` | PPX `ppx_py/update/application_update.py` | application self-update (check/download/verify/cancel) |
 | `src/fasthtml_desktop/cli.py` | PPX `ppx_py/cli.py` | argparse CLI structure |
 | `src/fasthtml_desktop/desktop/runtime_bridge.py` | wesktop `desktop.py` + `runtime_bridge.py` | startup handshake, build-id reload, focus poll |
 | `src/fasthtml_desktop/desktop/entries.py` | wesktop `entries.py` | cross-platform desktop shortcuts (.desktop/.app/.lnk) |

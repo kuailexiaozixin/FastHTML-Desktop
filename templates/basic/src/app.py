@@ -15,8 +15,8 @@ def index():
         Input(id="name", placeholder="Your name"),
         Button("Greet", onclick=(
             "forge.call('user.greet',{name:document.getElementById('name').value})"
-            ".then(r=>document.getElementById('out').textContent="
-            "r.ok?r.data.message:r.error.message)"
+            ".then(r=>document.getElementById('out').textContent=r.message)"
+            ".catch(e=>document.getElementById('out').textContent=e.code+': '+e.message)"
         )),
         P(id="out"),
     )

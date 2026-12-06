@@ -24,6 +24,7 @@ from .services import SystemService
 from .settings import Settings
 from .storage import JsonStorage
 from .desktop import runtime_bridge
+from .update import ApplicationUpdater
 
 
 def build_window_kwargs(
@@ -59,6 +60,10 @@ class Application:
         self.instance_lock = InstanceLock(settings.app_data_dir / ".instance.lock")
         self.storage = JsonStorage(settings.app_data_dir / settings.storage.filename)
         self.system = SystemService(settings, lambda: self.window)
+        # Vendored from PPX: application self-update via Bridge RPCs.
+        self.application_updater = ApplicationUpdater(
+            settings, lambda progress: self.bridge.emit("applicationUpdate.progress", progress)
+        )
         self._server_thread: threading.Thread | None = None
         self._port = settings.development.port
         self._register_core_api()
@@ -88,6 +93,9 @@ class Application:
             "storage.get": self.storage.get,
             "storage.set": self.storage.set,
             "storage.delete": self.storage.delete,
+            "applicationUpdate.check": self.application_updater.check,
+            "applicationUpdate.download": self.application_updater.download,
+            "applicationUpdate.cancel": self.application_updater.cancel,
         }
         for name, handler in methods.items():
             self.bridge.register(name, handler)

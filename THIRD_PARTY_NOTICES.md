@@ -50,7 +50,9 @@ SOFTWARE.
 ## 2. kuailexiaozixin/PPX — AGPL-3.0
 
 Most core machinery (bridge, settings, instance, paths, services, storage,
-packaging, CLI, runtime) is vendored from `kuailexiaozixin/PPX`, licensed
+packaging, CLI, runtime, plus this audit's additions (icon generation,
+three-platform installer, application self-update) is vendored from
+`kuailexiaozixin/PPX`, licensed
 **AGPL-3.0**. Because AGPL requires derivative works to carry the same license,
 the entire FastHTML-Desktop repository is AGPL-3.0 — our `LICENSE` is the
 verbatim AGPL-3.0 text from PPX's `LICENSE`. Upstream:
