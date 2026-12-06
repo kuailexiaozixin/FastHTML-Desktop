@@ -26,6 +26,30 @@ from .storage import JsonStorage
 from .desktop import runtime_bridge
 
 
+def build_window_kwargs(
+    width: int,
+    height: int,
+    *,
+    chrome: Any = None,
+    min_size: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """Merge geometry with an optional advanced WindowChrome.
+
+    Explicit geometry arguments win over chrome fields so the app's
+    WindowSettings stays authoritative; chrome supplies modern knobs
+    (frameless/transparent/zoomable/easy_drag/...).
+    """
+    from .desktop.window_chrome import WindowChrome
+
+    c: WindowChrome = chrome or WindowChrome()
+    kw: dict[str, Any] = c.as_window_kwargs()
+    kw["width"] = width
+    kw["height"] = height
+    if min_size is not None:
+        kw["min_size"] = min_size
+    return kw
+
+
 class Application:
     def __init__(self, settings: Settings, asgi_app: Any = None) -> None:
         self.settings = settings
@@ -112,7 +136,7 @@ class Application:
 
     # --- run ----------------------------------------------------------------
 
-    def run(self, *, dev: bool = False) -> None:
+    def run(self, *, dev: bool = False, chrome: Any = None, icon: str | None = None) -> None:
         if platform.system() == "Linux" and self.settings.window.software_rendering:
             os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
             os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
@@ -127,18 +151,23 @@ class Application:
             screen = webview.screens[0]
             width = int(screen.width * self.settings.window.width_ratio)
             height = int(screen.height * self.settings.window.height_ratio)
+            window_kw = build_window_kwargs(
+                width, height,
+                chrome=chrome,
+                min_size=(int(width * self.settings.window.min_width_ratio),
+                          int(height * self.settings.window.min_height_ratio)),
+            )
+            # WindowSettings (PPX-derived) stays authoritative for the flags it owns.
+            window_kw["resizable"] = self.settings.window.resizable
+            window_kw["fullscreen"] = self.settings.window.fullscreen
+            window_kw["on_top"] = self.settings.window.always_on_top
+            window_kw["confirm_close"] = self.settings.window.confirm_close
+            window_kw["background_color"] = self.settings.window.background_color
             self.window = webview.create_window(
                 title=self.settings.project.name,
                 url=f"http://127.0.0.1:{self._port}",
                 js_api=JavascriptAPI(self.bridge),
-                width=width, height=height,
-                min_size=(int(width * self.settings.window.min_width_ratio),
-                          int(height * self.settings.window.min_height_ratio)),
-                resizable=self.settings.window.resizable,
-                fullscreen=self.settings.window.fullscreen,
-                on_top=self.settings.window.always_on_top,
-                confirm_close=self.settings.window.confirm_close,
-                background_color=self.settings.window.background_color,
+                **window_kw,
             )
             self.bridge.set_window(self.window)
             self.window.events.shown += self._on_shown
@@ -146,7 +175,7 @@ class Application:
             runtime_bridge.install_focus_poll(
                 self.window, f"http://127.0.0.1:{self._port}/__forge/version"
             )
-            webview.start(debug=dev)
+            webview.start(debug=dev, icon=icon)
         finally:
             self.instance_lock.release()
 

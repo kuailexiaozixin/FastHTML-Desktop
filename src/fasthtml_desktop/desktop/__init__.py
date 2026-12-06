@@ -1,2 +1,1 @@
-# [vendored from kuailexiaozixin/wesktop (MIT)] Adapted for FastHTML-Desktop; MIT notice preserved.
-# Source: https://github.com/kuailexiaozixin/wesktop
+# Desktop integration helpers (vendored from wesktop, MIT).

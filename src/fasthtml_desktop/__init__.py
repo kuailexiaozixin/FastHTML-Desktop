@@ -31,6 +31,15 @@ _LAZY = {
     "build_mcp_server": ".mcp.server",
     "ROLES": ".mcp.roles",
     "create_ui": ".ui",
+    "WindowChrome": ".desktop.window_chrome",
+    "create_entry": ".desktop.entries",
+    "remove_entry": ".desktop.entries",
+    "entry_exists": ".desktop.entries",
+    "SDUINode": ".sdui",
+    "node": ".sdui",
+    "register_sdui_provider": ".sdui",
+    "get_sdui_provider": ".sdui",
+    "list_sdui_providers": ".sdui",
 }
 
 
@@ -50,4 +59,7 @@ def __dir__() -> list[str]:
 __all__ = ["__version__", "Settings", "SettingsError", "Application", "Bridge",
            "BridgeError", "api_method", "JavascriptAPI", "InstanceLock",
            "JsonStorage", "SystemService", "create_application", "run_project",
-           "resource_path", "app_data_path", "build_mcp_server", "ROLES", "create_ui"]
+           "resource_path", "app_data_path", "build_mcp_server", "ROLES", "create_ui",
+           "WindowChrome", "create_entry", "remove_entry", "entry_exists",
+           "SDUINode", "node", "register_sdui_provider", "get_sdui_provider",
+           "list_sdui_providers"]

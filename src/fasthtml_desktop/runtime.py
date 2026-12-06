@@ -25,6 +25,13 @@ def create_application(settings: Settings, asgi_app: Any = None) -> Application:
     return application
 
 
-def run_project(config: Union[str, Path] = "forge.toml", *, dev: bool = False, asgi_app: Any = None) -> None:
+def run_project(
+    config: Union[str, Path] = "forge.toml",
+    *,
+    dev: bool = False,
+    asgi_app: Any = None,
+    chrome: Any = None,
+    icon: str | None = None,
+) -> None:
     settings = Settings.load(config)
-    create_application(settings, asgi_app=asgi_app).run(dev=dev)
+    create_application(settings, asgi_app=asgi_app).run(dev=dev, chrome=chrome, icon=icon)
