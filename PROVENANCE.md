@@ -35,7 +35,10 @@ them.
 | `src/fasthtml_desktop/services/system.py` | PPX `ppx_py/services/system.py` | built-in OS/window/dialog APIs |
 | `src/fasthtml_desktop/storage/json_store.py` | PPX `ppx_py/storage/json_store.py` | atomic JSON key/value storage |
 | `src/fasthtml_desktop/pkg/spec.py` | PPX `ppx_py/packaging/spec.py` | PyInstaller spec generation |
-| `src/fasthtml_desktop/commands/build.py` | PPX `ppx_py/commands/build.py` | build command flow |
+| `src/fasthtml_desktop/commands/build.py` | PPX `ppx_py/commands/build.py` | build command flow (now wires create_installer) |
+| `src/fasthtml_desktop/commands/doctor.py` | PPX `ppx_py/commands/doctor.py` | environment/dependency check |
+| `src/fasthtml_desktop/project.py` | PPX `ppx_py/project.py` | project root + settings loading |
+| `src/fasthtml_desktop/runtime.py` | PPX `ppx_py/runtime.py` | create_application / run_project bootstrap |
 | `src/fasthtml_desktop/commands/icon.py` | PPX `ppx_py/commands/icon.py` | 3-platform icon generation |
 | `src/fasthtml_desktop/pkg/installer.py` | PPX `ppx_py/packaging/installer.py` | 3-platform installer create + verify |
 | `src/fasthtml_desktop/update/application_update.py` | PPX `ppx_py/update/application_update.py` | application self-update (check/download/verify/cancel) |

@@ -95,7 +95,7 @@ BrowserWindow, Menu, Tray, electron-builder, auto-updater.
 | contextBridge / IPC allow-list | `Bridge` `@api_method` allow-list + `JavascriptAPI` only exposes `call` | Pattern (borrowed PPX impl) |
 | contextIsolation | only the RPC envelope crosses the boundary; no raw Python objects | Pattern |
 | BrowserWindow / Menu / Tray | pywebview `create_window` + window.* RPC | Pattern |
-| electron-builder / updater | PyInstaller `pkg/spec.py` + `commands/build.py` | Borrowed (PPX) |
+| electron-builder / updater | PyInstaller `pkg/spec.py` + `commands/build.py` + `pkg/installer.py` (3-platform) + `update/application_update.py` | Borrowed (PPX), now fully wired |
 | ~150 MB bundle | tens of KB framework + system WebView | Pattern (design goal) |
 
 ---
@@ -119,10 +119,10 @@ self-updater; no localhost HTTP server (native WebView protocol).
 | WRY (system WebView abstraction) | pywebview OS WebView backends (WebView2/WKWebView/WebKitGTK) | Pattern |
 | `tauri` Rust core | `application.py` lifecycle | Pattern |
 | `tauri-build`/`codegen`/`macros` (compile-time config/assets) | `settings.py` (TOML) + `pkg/spec.py` (build-time) | Pattern |
-| `@tauri-apps/api` (JS API) | FastHTML bridge bootstrap `ui/__init__.py` + PPX-style RPC envelope | Pattern |
+| `@tauri-apps/api` (JS API) | FastHTML bridge bootstrap `ui/__init__.py` — ppx-js logic (requestId/timeout/PpxError/events) | Pattern (JS logic borrowed from PPX ppx-js) |
 | Capability / permission allow-list | `settings.py` capability fields + `Bridge` allow-list + `mcp/roles.py` | Pattern (role layer borrowed from wesktop) |
 | Three-part plugins (Rust+glue+JS) | `@api_method` business module + Bridge + MCP tool wrapper | Pattern |
-| Bundler / self-updater | PyInstaller `pkg/spec.py` + installer flow (MVP: build only) | Partial |
+| Bundler / self-updater | PyInstaller `pkg/spec.py` + `pkg/installer.py` (.exe/.dmg/.deb + verify) + `update/application_update.py` (check/download/SHA-256/cancel) | Borrowed (PPX), fully wired |
 | Native protocol (no localhost server) | local FastAPI server on 127.0.0.1 (design trade-off for FastHTML SSR) | Deliberate difference |
 
 ---
@@ -130,9 +130,12 @@ self-updater; no localhost HTTP server (native WebView protocol).
 ## Summary of what is borrowed vs. composed
 
 - **Borrowed source (AGPL):** PPX bridge, settings, instance, paths, system
-  service, storage, runtime, CLI/build/spec, doctor — the RPC + lifecycle core.
-- **Borrowed source (MIT):** wesktop runtime_bridge and role registry.
-- **Composed glue (small):** `application.py` ASGI serving + daemon-thread exit,
-  `mcp/server.py` (FastMCP), `ui/__init__.py` (FastHTML), CLI dispatch, template.
+  service, storage, runtime, CLI/build/spec/doctor/icon/installer/application_update,
+  ppx-js bridge logic — the RPC + lifecycle + packaging + update core.
+- **Borrowed source (MIT):** wesktop runtime_bridge, role registry, entries,
+  window_chrome, sdui, mcp_tools (9 modules).
+- **Composed glue (small):** `application.py` ASGI serving (FastHTML root + mounted
+  FastAPI /api) + daemon-thread exit, `mcp/server.py` (FastMCP + built-in tool
+  wiring), `ui/__init__.py` (FastHTML create_ui shell), CLI dispatch, template.
 - **Pattern only (no code):** Electron process/IPC/isolation model; Tauri
   capability model, WRY/TAO system-WebView approach, plugin structure.

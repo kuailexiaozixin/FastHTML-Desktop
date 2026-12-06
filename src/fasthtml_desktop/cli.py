@@ -1,5 +1,5 @@
-# [adapted from kuailexiaozixin/PPX cli.py (AGPL-3.0)] Source: kuailexiaozixin/PPX"""
-# """FastHTML-Desktop command line entry point.
+# [adapted from kuailexiaozixin/PPX (AGPL-3.0)] Source: https://github.com/kuailexiaozixin/PPX
+"""FastHTML-Desktop command line entry point."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,7 @@ import sys
 from typing import List, Optional
 
 from . import __version__
-from .commands import build, doctor
+from .commands import build, doctor, icon
 from .commands.new import run as run_new
 from .commands.dev import run as run_dev
 
@@ -43,6 +43,11 @@ def make_parser() -> argparse.ArgumentParser:
 
     dev_parser = commands.add_parser("dev", help="启动本地服务与桌面窗口")
     dev_parser.set_defaults(handler=run_dev)
+
+    icon_parser = commands.add_parser("icon", help="从一张方形主图生成三端应用图标")
+    icon_parser.add_argument("source", help="至少 512×512 的方形 PNG/JPEG/WebP 图片")
+    icon_parser.add_argument("--output", help="输出目录，默认使用 forge.toml 的 paths.assets")
+    icon_parser.set_defaults(handler=icon.run)
     return parser
 
 
