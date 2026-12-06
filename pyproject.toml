@@ -29,9 +29,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ui = ["fasthtml>=0.12"]
+ui = ["python-fasthtml>=0.12"]
 mcp = ["fastmcp>=2.0"]
-all = ["fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0"]
+all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0"]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]

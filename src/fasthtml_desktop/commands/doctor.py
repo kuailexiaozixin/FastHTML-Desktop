@@ -1,5 +1,10 @@
-# [adapted from kuailexiaozixin/PPX commands/doctor.py (AGPL-3.0)] Source: kuailexiaozixin/PPX"""
-# """Environment and dependency health check.
+# [adapted from kuailexiaozixin/PPX commands/doctor.py (AGPL-3.0)] Source: kuailexiaozixin/PPX
+"""Environment and dependency health check.
+
+The import name and the pip distribution name differ for FastHTML:
+import ``fasthtml`` but pip-install ``python-fasthtml``. Query metadata by the
+distribution name while reporting under the import name.
+"""
 from __future__ import annotations
 
 import importlib.metadata as md
@@ -7,16 +12,25 @@ import json
 import platform
 import sys
 
-PACKAGES = ["fastapi", "uvicorn", "pywebview", "fastmcp", "pyinstaller", "fasthtml", "packaging"]
+# import name -> pip distribution name (identical except where noted)
+PACKAGES = {
+    "fastapi": "fastapi",
+    "uvicorn": "uvicorn",
+    "pywebview": "pywebview",
+    "fastmcp": "fastmcp",
+    "pyinstaller": "pyinstaller",
+    "fasthtml": "python-fasthtml",  # import fasthtml, pip install python-fasthtml
+    "packaging": "packaging",
+}
 
 
 def collect() -> dict:
     packages = {}
-    for name in PACKAGES:
+    for import_name, distribution in PACKAGES.items():
         try:
-            packages[name] = md.version(name)
+            packages[import_name] = md.version(distribution)
         except md.PackageNotFoundError:
-            packages[name] = None
+            packages[import_name] = None
     return {"python": sys.version.split()[0], "platform": platform.system(), "packages": packages}
 
 

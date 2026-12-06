@@ -17,10 +17,17 @@
 ### 可选依赖（extras）
 | extra | 库 | 本机版本 | 用途 |
 |---|---|---|---|
-| ui | fasthtml>=0.12 | 未安装 | `ui/__init__.py` 的 `create_ui()`（FastHTML SSR） |
+| ui | python-fasthtml>=0.12 | **0.15.2（已装）** | `ui/__init__.py` 的 `create_ui()`（FastHTML SSR）；import 名为 `fasthtml` |
 | mcp | fastmcp>=2.0 | 4.0.8 | `mcp/server.py` 的 FastMCP server + Tool.from_function |
 | all | 上述两者 + pyinstaller>=6.0 | pyinstaller 6.22.3 | `pkg/spec.py` 打包 |
 | dev | pytest>=8.0, httpx>=0.27 | pytest 9.1.1 / httpx 0.28.1 | 测试 |
+
+> **勘误（用户指正）**：初版复盘写 fasthtml "未安装" 是错误的——当时用
+> `importlib.metadata.version('fasthtml')` 按**导入名**查元数据，而 PyPI 发行名是
+> `python-fasthtml`。实测 `python-fasthtml` 0.15.2 已装、`import fasthtml` 可用。
+> 已修：pyproject 的 ui/all extras 改为 `python-fasthtml>=0.12`，doctor 按发行名查询、
+> 按导入名报告，新增 `test_fasthtml_ui.py`(5) + `test_fasthtml_dependency_fix.py`(3)
+> 用真实库验证 FastHTML UI 层（服务端渲染路由、bridge 脚本注入、端口探测）。
 
 ## 2. 传递依赖（未显式声明，由核心库带入）
 - **starlette 1.10.0** — FastAPI 的底层 ASGI 工具（`fastapi.middleware`/responses 用到）。

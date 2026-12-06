@@ -95,20 +95,44 @@ class Application:
     # --- ASGI / server (FastHTML-Desktop addition) ---------------------------------
 
     def build_asgi(self) -> Any:
-        """Return the ASGI app; build a minimal FastAPI one if none supplied."""
+        """Return the ASGI app.
+
+        FastHTML is the default UI/ASGI core (this framework is named after it):
+        its ``fast_app`` returns a Starlette/FastAPI-compatible ASGI app that
+        serves server-rendered routes. We register the framework health/version
+        endpoints on it. A caller-supplied ASGI app (e.g. a bare FastAPI) still
+        wins. If FastHTML is not installed, fall back to a minimal FastAPI app.
+        """
         if self.asgi_app is not None:
             return self.asgi_app
-        from fastapi import FastAPI
 
-        app = FastAPI(title=self.settings.project.name, version=self.settings.project.version)
+        try:
+            from .ui import create_ui
 
-        @app.get("/__forge/health")
-        def health():
-            return {"status": "ok", "app": self.settings.project.name}
+            app, rt = create_ui(self.settings.project.name)
 
-        @app.get("/__forge/version")
-        def version():
-            return {"build_id": self.settings.project.version, "framework": "fasthtml_desktop"}
+            @rt("/__forge/health")
+            def _health():
+                return {"status": "ok", "app": self.settings.project.name}
+
+            @rt("/__forge/version")
+            def _version():
+                return {"build_id": self.settings.project.version,
+                        "framework": "fasthtml_desktop"}
+        except ImportError:  # pragma: no cover - FastHTML is an optional extra
+            from fastapi import FastAPI
+
+            app = FastAPI(title=self.settings.project.name,
+                          version=self.settings.project.version)
+
+            @app.get("/__forge/health")
+            def _health():
+                return {"status": "ok", "app": self.settings.project.name}
+
+            @app.get("/__forge/version")
+            def _version():
+                return {"build_id": self.settings.project.version,
+                        "framework": "fasthtml_desktop"}
 
         self.asgi_app = app
         return app
