@@ -95,21 +95,31 @@ class Application:
     # --- ASGI / server (FastHTML-Desktop addition) ---------------------------------
 
     def build_asgi(self) -> Any:
-        """Return the ASGI app.
+        """Return the ASGI app: FastHTML UI + a mounted FastAPI sub-app.
 
-        FastHTML is the default UI/ASGI core (this framework is named after it):
-        its ``fast_app`` returns a Starlette/FastAPI-compatible ASGI app that
-        serves server-rendered routes. We register the framework health/version
-        endpoints on it. A caller-supplied ASGI app (e.g. a bare FastAPI) still
-        wins. If FastHTML is not installed, fall back to a minimal FastAPI app.
+        FastHTML and FastAPI are compatible (both Starlette-based) and COEXIST:
+        FastHTML serves server-rendered pages at the root, while a FastAPI
+        sub-app mounted at ``/api`` provides JSON APIs / OpenAPI / docs.
+        Framework health/version live at the root. A caller-supplied ASGI app
+        still wins. If FastHTML is absent, fall back to a bare FastAPI app.
         """
         if self.asgi_app is not None:
             return self.asgi_app
+
+        from fastapi import FastAPI
+
+        api = FastAPI(title=self.settings.project.name + " API",
+                      version=self.settings.project.version)
+        # Endpoints that belong to the HTTP/API layer live on the FastAPI sub-app.
+        @api.get("/health")
+        def _api_health():
+            return {"status": "ok", "app": self.settings.project.name}
 
         try:
             from .ui import create_ui
 
             app, rt = create_ui(self.settings.project.name)
+            app.mount("/api", api)  # FastAPI coexists with FastHTML
 
             @rt("/__forge/health")
             def _health():
@@ -120,11 +130,7 @@ class Application:
                 return {"build_id": self.settings.project.version,
                         "framework": "fasthtml_desktop"}
         except ImportError:  # pragma: no cover - FastHTML is an optional extra
-            from fastapi import FastAPI
-
-            app = FastAPI(title=self.settings.project.name,
-                          version=self.settings.project.version)
-
+            app = api
             @app.get("/__forge/health")
             def _health():
                 return {"status": "ok", "app": self.settings.project.name}

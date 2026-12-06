@@ -26,7 +26,7 @@ def build_mcp_server(settings: Any, methods: dict[str, Callable[..., Any]], *, r
         from fastmcp import FastMCP
         from fastmcp.tools import Tool
     except ImportError as exc:  # pragma: no cover
-        raise RuntimeError("FastMCP 未安装，请 pip install fasthtml_desktop[mcp]") from exc
+        raise RuntimeError("FastMCP 未安装；本框架尚未发布 PyPI，请从源码安装：pip install -e \".[mcp]\"") from exc
 
     server = FastMCP(settings.project.name)
     active = resolve_role(role)

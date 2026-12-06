@@ -27,17 +27,27 @@ the OS's own WebView — no bundled Chromium, no JavaScript build step required.
 
 ## Install
 
+**FastHTML-Desktop is NOT published to PyPI yet** (as of v0.1.0), and there are
+no GitHub releases. `pip install fasthtml-desktop` will fail — that is expected.
+Install from source:
+
 ```bash
-pip install fasthtml_desktop            # core
-pip install "fasthtml_desktop[all]"     # + FastHTML, FastMCP, PyInstaller
+git clone https://github.com/kuailexiaozixin/FastHTML-Desktop.git
+cd FastHTML-Desktop
+pip install -e .                  # core (FastAPI + pywebview + packaging + pydantic)
+pip install -e ".[all]"           # + python-fasthtml, FastMCP, PyInstaller
 ```
+
+> The distribution name is `fasthtml-desktop` (hyphen) but the import name is
+> `fasthtml_desktop` (underscore). FastHTML itself is published as
+> `python-fasthtml` (import `fasthtml`) — do not `pip install fasthtml`.
 
 ## Quick start
 
 ```bash
 forge new MyApp
-cd myapp
-forge dev        # local FastAPI server + native window
+cd my-app
+forge dev        # local FastHTML UI + FastAPI /api server + native window
 ```
 
 Business logic lives in `api/api.py`; only `@api_method`-decorated functions are
