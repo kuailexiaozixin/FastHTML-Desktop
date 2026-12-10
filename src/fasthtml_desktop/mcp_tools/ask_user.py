@@ -34,6 +34,13 @@ def ask_user(
     becomes "answered" or ``poll_timeout_seconds`` elapses. Returns the answer
     text, or an error/timeout message.
     """
+    # 0.2.6 入参加固：旧代码 `if options:` 会让 None/空列表/非列表混进 payload
+    # 时行为不一致（None 跳过、空列表跳过、非列表被原样塞进 JSON）。
+    # 现在：None 或 空 → 不附 options；非空列表 → 原样；其它类型拒并给出可诊断报错。
+    if options is not None:
+        if not isinstance(options, (list, tuple)) or not all(isinstance(o, str) for o in options):
+            return "Error: options must be a list of strings (or None)"
+        options = list(options)
     # Create the question on the server.
     payload: dict[str, Any] = {
         "source": "agent",

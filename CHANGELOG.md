@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.6 — `ask_user` options 入参加固（1 处静默契约违背）（2026-12-11）
+
+0.2.5 之前 `ask_user` 的 `if options: payload["options"] = options` 让三种输入
+行为不一致：`None`/空列表静默跳过（意图内但无法区分），而**非列表值
+（str/int/dict）被原样塞进 JSON payload**——服务端收到 `{"options":"A"}` 而非
+`["A"]`，是一种静默的契约违背，dashboard 侧只能兜底。
+
+**修复**（`src/fasthtml_desktop/mcp_tools/ask_user.py` `ask_user`）：
+- `None` / 空列表 → 不附 `options` 键；
+- 非空 list/tuple 且元素全为 str → 归一化为 list 后原样发送（JSON 无 tuple）；
+- 其它类型（含混入非 str 元素的列表）→ 返回可诊断的
+  `Error: options must be a list of strings (or None)`，绝不发坏 payload。
+
+**测试**（`tests/test_ask_user_options.py` 4 条判据，RED→GREEN，变异自证）：
+- 非列表 options（`"A"`/`42`/`{"A":1}`/`["ok",7]`）各拒一条，POST payload 永不带坏 options
+- 合法字符串列表原样发送（回归）
+- `None`/空列表不附 options 键（回归）
+- tuple 归一化为 list（JSON 无 tuple）
+
+全量：`359 passed, 2 skipped`（0.2.5 基线）→ 加 4 条后 `363 passed, 2 skipped`。
+
 ## 0.2.5 — `forge doctor` 报告框架自身 + 缺框架时退出码非零（1 处可观测性缺口）（2026-12-11）
 
 0.2.4b 之前 `forge doctor` 只查第三方依赖（fastapi/uvicorn/pywebview/fastmcp/
