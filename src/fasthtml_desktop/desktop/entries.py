@@ -152,6 +152,14 @@ def create_launcher(name: str, command: str) -> Path:
 
     0.2.22: *name* is validated before any write — an unvalidated value could
     place this chmod +x script outside ``~/.local/bin``.
+
+    0.2.36: refuse to clobber another app's launcher. ``launcher_name`` slugs
+    the display name, so ``"My App"``, ``"My-App"`` and ``"my app"`` all map to
+    the SAME ``my-app-open`` path — registering a second app under a
+    space/hyphen/case variant silently overwrote the first one's start script,
+    and ``remove_entry`` could then delete the wrong app's launcher. A
+    re-registration with the IDENTICAL command is still allowed (idempotent
+    refresh); a differing one is refused with an explicit error.
     """
     system = platform.system()
     if system not in ("Linux", "Darwin"):
@@ -160,8 +168,20 @@ def create_launcher(name: str, command: str) -> Path:
             f"point the shortcut directly at the target command instead."
         )
     path = launcher_path(name)
+    desired = f"#!/bin/sh\nexec {command}\n"
+    if path.exists():
+        try:
+            existing = path.read_text(encoding="utf-8")
+        except OSError:
+            existing = None
+        if existing is not None and existing != desired:
+            raise ValueError(
+                f"启动脚本 {path} 已存在且内容不同（应用显示名 {name!r} 与既有启动器"
+                " slug 冲突？空格/连字符/大小写变体会归并到同一路径）；"
+                "命令相同的重复创建是允许的，不同则请改名。"
+            )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"#!/bin/sh\nexec {command}\n")
+    path.write_text(desired, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return path
 

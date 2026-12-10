@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.36 — `create_launcher` 不再静默覆盖别的应用的启动脚本（slug 冲突）（2026-12-11）
+
+**缺陷**：`launcher_name` 对显示名做 slug，**`"My App"`、`"My-App"`、`"my app"`
+三个不同显示名归并到同一个 `~/.local/bin/my-app-open` 路径**（已实测）。于是第二个
+应用换个空格/连字符/大小写变体注册时，会**静默覆盖**第一个应用的 chmod +x 启动脚本；
+更糟的是随后的 `remove_entry("My-App")` 会把属于 "My App" 的启动器删掉。
+
+**修复**：`create_launcher` 发现目标已存在且**内容不同**时明确报错（点名冲突与
+变体归并的成因），**命令相同的重复创建仍然允许**（幂等刷新）。
+
+**测试**（`tests/test_launcher_name_collision.py` 6 条判据，RED→GREEN，变异自证）：
+前置判据钉住「三个显示名同路径」这一事实；空格变体、大小写变体各拒且
+**第一个应用的脚本内容原封不动**；相同命令的幂等再创建放行；全新创建正常；
+`remove_entry` 只删自己的启动器（回归）。
+
+全量：`592 passed, 2 skipped`（0.2.35 基线）→ 加 6 条后 `598 passed, 2 skipped`。
+
 ## 0.2.35 — `git_log` 的 `count` 入参加固（0.2.0 原始 TypeError）（2026-12-11）
 
 **缺陷**：`mcp_tools/git.py::git_log` 只用 `max(1, min(count, 100))` 钳位。MCP 场景下
