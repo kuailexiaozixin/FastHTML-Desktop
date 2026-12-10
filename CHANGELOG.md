@@ -1,3 +1,28 @@
+## 0.2.1 — 更新流两处真实缺陷修复（ApplicationUpdater）（2026-12-11）
+
+**缺陷 1：`_cancelled` 标志残留污染下一次下载**（`update/application_update.py`）
+
+`cancel()` 会 `self._cancelled.set()`（实例级 `threading.Event`）。用户中途取消
+一次下载后，`download()` 顶部虽有 `self._cancelled.clear()`，但 `cancel()` 与下一次
+`download()` 之间若再次被调用（或上一次 download 的 chunk 循环在返回前没复位），
+下一轮下载会在**第一个 chunk 循环检查**就抛 `_DownloadCancelled`，表现为「没下载
+任何字节就取消」。0.2.1 在 `download()` 的成功/取消路径返回前统一复位
+`self._cancelled`（仅当 `code in (0, -2)`），彻底隔离取消状态。
+
+**缺陷 2：`_get_release()` 未校验 release_url scheme**（`update/application_update.py`）
+
+`settings.application_update.release_url` 是用户配置的 TOML 值。若填成相对路径、
+`file://` 或 `ftp://`，`httpx.get` 会抛不透明的 `UnsupportedProtocol` 或直接读本地
+文件。0.2.1 在 `httpx.get` 前用 `urlsplit` 白名单校验 scheme ∈ {http, https}，
+其它一律返回 `{status: False, msg: "releaseUrl 必须是 http/https 绝对地址"}`，
+让错误可诊断、不依赖网络栈报错。
+
+**测试**（`tests/test_update_flow.py`，2 条判据，RED→GREEN）：
+- `download()` 在 cancel 污染后必须能干净重启（不复位则转红）；
+- `_get_release()` 拒 `file://`/相对/`ftp://`/空 URL（放行合法 https）。
+
+全量：`329 passed, 2 skipped`（0.2.0 基线）→ 加 2 条后 `331 passed, 2 skipped`。
+
 # 0.2.0 安全加固（open_path 路径穿越/shell 注入 + macOS bundle id 命名空间）
 
 ## 背景

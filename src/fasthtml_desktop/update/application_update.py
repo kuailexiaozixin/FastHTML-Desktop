@@ -62,9 +62,16 @@ class ApplicationUpdater:
             return {"code": -2, "msg": "已有下载任务正在进行"}
         try:
             self._cancelled.clear()
-            return self._download_release()
+            result = self._download_release()
         finally:
             self._download_lock.release()
+        # 0.2.1：下载成功/取消后把 cancelled 复位，避免上一次 cancel 的残留标志
+        # 让下一次 download 在下载中途被「已取消」误触发（_cancelled 是实例级
+        # threading.Event，cancel() 会 set 它；若不清，紧随的 download 会在第一个
+        # chunk 循环检查时就抛 _DownloadCancelled）。成功路径与取消路径都要复位。
+        if result.get("code") in (0, -2):
+            self._cancelled.clear()
+        return result
 
     def _download_release(self) -> dict[str, Any]:
         checked = self.check()
@@ -98,8 +105,16 @@ class ApplicationUpdater:
 
     def _get_release(self) -> dict[str, Any]:
         try:
+            # 0.2.1：release_url 只接受 http/https 绝对地址。
+            # httpx.get 相对 URL 会抛 UnsupportedProtocol；但拼了 base_url 后可能
+            # 解析成 file:// 等非常规 scheme，造成本地文件读取 ⇒ 先白名单校验。
+            from urllib.parse import urlsplit as _urlsplit
+            _release_url = str(self.settings.application_update.release_url)
+            _parts = _urlsplit(_release_url)
+            if _parts.scheme not in ("http", "https"):
+                return {"status": False, "msg": "releaseUrl 必须是 http/https 绝对地址"}
             response = httpx.get(
-                self.settings.application_update.release_url,
+                _release_url,
                 follow_redirects=True,
                 headers={"Accept": "application/vnd.github+json", "User-Agent": self.settings.project.slug},
                 timeout=httpx.Timeout(5.0, connect=3.0),
