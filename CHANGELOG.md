@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.3 — `forge new` 项目名校验收紧（4 处真实缺陷）（2026-12-11）
+
+0.2.2 收紧了 `create_entry(name)` 的穿越/控制字符校验，但 CLI 脚手架入口
+`commands/new.py` 的 `forge new <name>` 仍有 4 个宽松缺口（会被真实利用：
+生成的目录名随后被 `create_entry`/打包/安装复用，坏名称会一路传播）。
+
+**修复**（`src/fasthtml_desktop/commands/new.py` `run()`）：
+- **前导/尾随空白**：`" My App"` / `"My App "` 此前通过 `[A-Za-z0-9 _-]` 放行，
+  尾随空格进入目录名与后续 `.desktop`/`.lnk` 文件名（Windows 尾随空格是非法
+  文件名字符）。现在 `text != text.strip()` 即拒。
+- **以 `-` 结尾**：`my-app-` 经 slug 派生后 `strip("-")` 会把它「洗」成 `my-app`，
+  但显示名仍带尾随 `-`，与 `create_entry` 白名单（0.2.2 已拒 `-` 结尾）不一致。
+  现在显示名直接拒。
+- **连续空格**：`My  App`（双空格）会派生出 `my--app` 之类的双连字符 slug，
+  且与 `create_entry` 单空格口径不一致。现在 `"  " in text` 即拒。
+- **长度上限 64**：此前无上限，超长名可造出 OS 拒绝或 installer/entry 派生
+  断裂的目录名。64 远低于 Windows 260 / Linux 255 字节目录名上限，仍宽松。
+
+**测试**（`tests/test_new_name_validation.py` 6 条判据，RED→GREEN，变异自证）：
+尾随空格 / 尾随连字符 / 前导空格 / 双空格 / 超长（65 字符）各拒一条，
+合法名 `"My App"` 回归生成目录 `my-app` 且模板占位符替换正确。
+
+全量：`343 passed, 2 skipped`（0.2.2 基线）→ 加 6 条后 `349 passed, 2 skipped`。
+
 ## 0.2.2 — 打包资源/标识符安全加固（3 处真实缺陷）（2026-12-11）
 
 本轮审计 `pkg/installer.py` 与 `desktop/entries.py` 发现 3 个会被真实利用的缺陷，
