@@ -104,7 +104,10 @@ def _windows(root: Path, settings: Settings) -> Path:
     iss.parent.mkdir(parents=True, exist_ok=True)
 
     def q(value: object) -> str:
-        return str(value).replace('"', '""')
+        # 0.2.2：Inno Setup 预处理器里 & 是转义字符（& 后跟一字符会被吃掉），
+        # 且 #define 字符串内 " 需双写。先转 & 再转 "（顺序不可反：先转 " 会引入
+        # 新 & 被二次误伤；先转 & 保证 " 转义产物里的双引号不被再转）。
+        return str(value).replace("&", "&amp;").replace('"', '""')
 
     iss.write_text(f'''#define MyAppName "{q(settings.project.name)}"
 #define MyAppVersion "{q(settings.project.version)}"
@@ -155,6 +158,15 @@ def _find_iscc() -> Optional[Path]:
 
 
 def _linux(root: Path, settings: Settings) -> Path:
+    # 0.2.2：control / .desktop 是逐行解析的，Name/Description/Maintainer 行含
+    # 换行会截断后续字段、注入额外 control 行。打包路径必须单行（与 0.2.0
+    # Settings._single_line 同口径，但作用于打包而非 Settings.load——后者允许
+    # description 多行，打包时强制收敛）。先校验，再去找可执行文件。
+    for _field, _value in (("name", settings.project.name),
+                            ("description", settings.project.description),
+                            ("developer", settings.project.developer)):
+        if any(c in _value for c in "\n\r\0"):
+            raise PackagingError(f"[project] {_field} 必须是单行文本（含换行，已拒绝）")
     executable = root / "build" / settings.project.name
     if not executable.is_file():
         raise PackagingError(f"找不到 Linux 应用: {executable}")

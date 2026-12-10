@@ -36,7 +36,17 @@ def create_entry(
     *identifier* namespaces the macOS ``CFBundleIdentifier`` (0.2.0). Pass the
     app's reverse-domain identifier (e.g. ``com.example``) so two distinct apps
     with the same display name don't collide in LaunchServices.
+
+    0.2.2: *name* is validated against path traversal / control chars before any
+    filesystem write — it is spliced into the entry filename on every platform,
+    so a value like ``../evil`` or ``a\0b`` would escape the entry directory.
     """
+    import re as _re
+    _name = str(name)
+    # 只允许字母数字与 _ . - 空格（桌面项显示名），且不得为 . / .. / 空 / 含控制字符。
+    if not _name or _name in (".", "..") or any(ord(c) < 32 for c in _name) \
+            or not _re.fullmatch(r"[A-Za-z0-9 _\-.]+", _name):
+        raise ValueError(f"桌面项名称非法（含路径穿越/控制字符）: {name!r}")
     system = platform.system()
     if system == "Linux":
         return _create_linux(name, command, icon=icon, comment=comment, categories=categories)

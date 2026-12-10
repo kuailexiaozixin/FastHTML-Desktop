@@ -1,60 +1,72 @@
-## 0.2.1 — 更新流两处真实缺陷修复（ApplicationUpdater）（2026-12-11）
+# Changelog
 
-**缺陷 1：`_cancelled` 标志残留污染下一次下载**（`update/application_update.py`）
+## 0.2.2 — 打包资源/标识符安全加固（3 处真实缺陷）（2026-12-11）
 
-`cancel()` 会 `self._cancelled.set()`（实例级 `threading.Event`）。用户中途取消
-一次下载后，`download()` 顶部虽有 `self._cancelled.clear()`，但 `cancel()` 与下一次
-`download()` 之间若再次被调用（或上一次 download 的 chunk 循环在返回前没复位），
-下一轮下载会在**第一个 chunk 循环检查**就抛 `_DownloadCancelled`，表现为「没下载
-任何字节就取消」。0.2.1 在 `download()` 的成功/取消路径返回前统一复位
-`self._cancelled`（仅当 `code in (0, -2)`），彻底隔离取消状态。
+本轮审计 `pkg/installer.py` 与 `desktop/entries.py` 发现 3 个会被真实利用的缺陷，
+全部以 RED→GREEN 判据 + 变异自证收口。
 
-**缺陷 2：`_get_release()` 未校验 release_url scheme**（`update/application_update.py`）
+### 缺陷 1：`_windows` Inno Setup 脚本对 `&` 缺少转义（命令注入）
 
-`settings.application_update.release_url` 是用户配置的 TOML 值。若填成相对路径、
-`file://` 或 `ftp://`，`httpx.get` 会抛不透明的 `UnsupportedProtocol` 或直接读本地
-文件。0.2.1 在 `httpx.get` 前用 `urlsplit` 白名单校验 scheme ∈ {http, https}，
-其它一律返回 `{status: False, msg: "releaseUrl 必须是 http/https 绝对地址"}`，
-让错误可诊断、不依赖网络栈报错。
+`_windows` 用 f-string 把 `settings.project.name` / `.version` / `.developer` /
+`.website` 直接拼进 `.iss` 脚本（`q()` 只转义 `"`）。Inno Setup 预处理器里
+`&` 是**转义字符**（`&` 后跟一个字符会被吃掉），未转义的 `&` 会让生成的脚本
+行为偏离预期，且 `MyAppName` 含 `&` 时 `{{#MyAppName}}` 展开可能产生未定义符号。
+0.2.2 的 `q()` 同时转义 `&`（Inno Setup 预处理器转义规则：先转义 `&`，再转义 `"`，
+顺序不可反——先转 `"` 会引入 `&` 误伤，先转 `&` 保证 `"` 转义产物不被二次转义）。
 
-**测试**（`tests/test_update_flow.py`，2 条判据，RED→GREEN）：
-- `download()` 在 cancel 污染后必须能干净重启（不复位则转红）；
-- `_get_release()` 拒 `file://`/相对/`ftp://`/空 URL（放行合法 https）。
+### 缺陷 2：Linux `.desktop` / `control` 文件对元字符无校验
 
-全量：`329 passed, 2 skipped`（0.2.0 基线）→ 加 2 条后 `331 passed, 2 skipped`。
+`_linux` 把 `settings.project.name` / `.description` / `.developer` 直接写进
+`DEBIAN/control` 与 `*.desktop`。`Name=` 行含换行会**截断后续字段**（control
+是逐行解析的），`Description=` 含换行会注入额外 control 字段。0.2.2 在写文件前
+做单行校验：`name`/`developer`/`description` 含 `\n`/`\r`/`\0` 即抛
+`PackagingError`（与 0.2.0 `settings._single_line` 口径一致，但这里作用于打包
+路径而非 Settings.load，因为 settings 允许 description 为多行——打包必须单行）。
 
-# 0.2.0 安全加固（open_path 路径穿越/shell 注入 + macOS bundle id 命名空间）
+### 缺陷 3：macOS/Linux/Windows 桌面项 `name` 无路径穿越校验
 
-## 背景
-
-0.1.x 的 `SystemService.open_path` 把任意字符串直接喂给 `os.startfile` /
-`subprocess.call`，且 macOS 桌面项 bundle id 只用应用显示名拼出
-`com.fasthtml_desktop.<slug>`，两个同名应用会互相顶掉。
-
-## 修复
-
-### `services/system.py` — open_path 三层加固
-
-1. **路径穿越**：归一化后含 `..` 段即拒绝（`BridgeError(INVALID_PARAMS)`），
-   防止 `../../Windows/...` 之类的 storage 目录逃逸。
-2. **Windows shell 元字符白名单**：`os.startfile` 内部走 ShellExecute 命令行
-   构造，含 `< > & | ^ % " 空格` 或控制字符时可能被解释执行。改用白名单
-   （字母数字 `/ _ . - : \` 与空格）拒绝其它一切字符。
-3. **非 http/https/file 的 URI scheme 拒绝**：`javascript:`、`data:` 等
-   被拒（用「长度>1 且不在白名单」精确命中，不误伤 Windows 盘符 `c:`）。
-
-### `desktop/entries.py` — macOS bundle id 命名空间
-
-`create_entry(..., identifier="com.example")` 把 bundle id 改为
-`<identifier>.<slug>`，默认仍 `com.fasthtml_desktop`（向后兼容），
-避免两个同名应用在 LaunchServices 里按 `CFBundleIdentifier` 去重时互顶。
+`create_entry(name=...)` 把 `name` 直接拼进 `.desktop`/`.app`/`.lnk` 文件名
+（`apps_dir / f"{name}.desktop"`）。`name="../../evil"` 会写到
+`~/.local/share/applications/../../evil.desktop`（路径穿越），或创建任意位置的
+可执行 launcher。0.2.2 在 `create_entry` 入口做 `name` 白名单：只允许字母数字
+` _.-`，且不得为 `.`/`..`/空，否则 `ValueError`。
 
 ## 测试
 
-`tests/test_security_open_path.py` 6 条判据（RED→GREEN）：
+`tests/test_packaging_security.py` 12 条判据（RED→GREEN，全部变异自证）：
 
-- 穿越拒绝、Windows 元字符拒绝（含 startfile 不可达守卫）、
-  `javascript:`/`data:`/`ftp://` scheme 拒绝、`https://` 与 `file://` 放行。
-- macOS bundle id 用传入 identifier，默认 `com.fasthtml_desktop` 不变。
+- `q()` 转义 `&` 与 `"`（Inno Setup 预处理器口径）
+- `_windows` 生成的 `.iss` 里 `&` 已转义
+- Linux `control`/`.desktop` 拒绝 `Name`/`Description` 含换行（校验先于可执行文件查找）
+- `create_entry` 拒绝 `../`、`..`、空、含 `\0`/`\n`/`\t`/`/` 的 name（8 个参数化用例）
+- `create_entry` 接受合法 name（回归：不破坏 0.2.0 行为）
 
-全量：`323 passed, 2 skipped`（基线）→ 加 6 条后 `329 passed, 2 skipped`。
+全量：`331 passed, 2 skipped`（0.2.1 基线）→ 加 12 条后 `343 passed, 2 skipped`。
+
+## 0.2.1 — 更新流两处真实缺陷修复（ApplicationUpdater）（2026-12-11）
+
+### 缺陷 1：`_cancelled` 标志残留污染下一次下载
+
+`cancel()` 会 `self._cancelled.set()`（实例级 `threading.Event`）。用户中途取消
+一次下载后，`download()` 顶部虽有 `self._cancelled.clear()`，但 `cancel()` 与下一次
+`download()` 之间若再次被调用（或上一轮 chunk 循环检查时残留），下一轮下载会在
+**第一个 chunk 检查点**就抛 `_DownloadCancelled`——表现为「没取任何字节就取消」。
+0.2.1 在 `download()` 的 `code ∈ (0, -2)` 返回路径统一复位 `_cancelled`，
+彻底隔离取消状态。
+
+### 缺陷 2：`_get_release()` 未校验 release_url scheme
+
+TOML 里的 `applicationUpdate.releaseUrl` 若填成相对路径/`file://`/`ftp://`，
+`httpx.get` 要么抛不透明的 `UnsupportedProtocol`、要么直接读本地文件。
+0.2.1 在请求前用 `urlsplit` 白名单 `scheme ∈ {http, https}` 闸门，其它一律
+返回 `{status:False, msg:"releaseUrl 必须是 http/https 绝对地址"}`，错误可诊断。
+
+### 测试
+
+`tests/test_update_flow.py` 2 条判据（RED→GREEN，变异自证）：
+- `download()` 在 cancel 污染后必须能干净重启
+- `_get_release()` 拒 `file://`/相对/`ftp://`/空 URL，放行合法 https
+
+全量：`329 passed, 2 skipped`（0.2.0 基线）→ 加 2 条后 `331 passed, 2 skipped`。
+
+## 0.2.0 安全加固（open_path 路径穿越/shell 注入 + macOS bundle id 命名空间）
