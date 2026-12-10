@@ -118,13 +118,37 @@ class Bridge:
             return self._failure("INTERNAL_ERROR", "Python API 执行失败", request_id)
 
     def emit(self, event: str, data: Any) -> None:
+        """Deliver a server-side event to the page's ``__forgeDispatch`` listener.
+
+        Fire-and-forget: returns ``None`` and never raises. Two failure modes
+        used to escape to the caller before 0.2.14:
+
+        1. ``json.dumps(data, allow_nan=False)`` raises ``TypeError`` /
+           ``ValueError`` when *data* is not JSON-serializable or carries a
+           NaN/Infinity. ``Bridge.call`` catches the same pair and answers
+           ``INVALID_RESULT``; ``emit`` has no such channel, so the exception
+           propagated into whatever thread called emit — a progress callback
+           inside a download, or a business handler mid-RPC (surfacing as an
+           opaque ``INTERNAL_ERROR``).
+        2. ``window.evaluate_js`` raises when the window is tearing down
+           (pywebview closes asynchronously), which used to crash the emitter
+           for an event that simply had nowhere to land.
+
+        Both are now logged and dropped: an event that cannot be delivered
+        must not kill the emitter.
+        """
         if self._window is None:
             return
-        event_json = json.dumps(event)
-        data_json = json.dumps(data, allow_nan=False)
-        self._window.evaluate_js(
-            f"if (typeof window.__forgeDispatch === 'function') window.__forgeDispatch({event_json}, {data_json})"
-        )
+        try:
+            event_json = json.dumps(event)
+            data_json = json.dumps(data, allow_nan=False)
+            self._window.evaluate_js(
+                f"if (typeof window.__forgeDispatch === 'function') window.__forgeDispatch({event_json}, {data_json})"
+            )
+        except (TypeError, ValueError) as exc:
+            LOGGER.warning("FastHTML-Desktop 事件负载不可序列化，已丢弃: event=%s err=%s", event, exc)
+        except Exception:
+            LOGGER.warning("FastHTML-Desktop 事件投递失败，已丢弃: event=%s", event, exc_info=True)
 
     @staticmethod
     def _failure(code: str, message: str, request_id: str) -> dict[str, Any]:

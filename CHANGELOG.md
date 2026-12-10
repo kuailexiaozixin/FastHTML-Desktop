@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.14 — `Bridge.emit()` 改为「投递失败即丢弃」的触发后不管契约（2026-12-11）
+
+**缺陷**：`bridge/__init__.py` 的 `emit()` 裸调 `json.dumps(data, allow_nan=False)`。
+`Bridge.call` 对同一个 `json.dumps` 捕获 `(TypeError, ValueError)` 并回
+`INVALID_RESULT`，而 **`emit` 没有任何回复通道**——异常直接抛进调用线程：
+
+- 下载过程中的进度回调（`ApplicationUpdater` 的 `applicationUpdate.progress`）
+  会以一句不透明报错中断整个下载；
+- 业务处理器在 RPC 中途 emit 时，异常冒泡成 `INTERNAL_ERROR`。
+
+另外 `emit()` 对 `window.evaluate_js` 的调用同样赤裸：pywebview 异步销毁窗口时
+它抛异常，会为「无处落脚的事件」崩掉发送方。
+
+**修复**：`emit()` 按其 `None` 返回值的语义落实为「fire-and-forget」——
+序列化失败（`TypeError`/`ValueError`）与投递失败（窗口注销）一律
+**记 WARNING 日志后丢弃**，绝不抛给调用方。合法负载的投递路径不变。
+
+**测试**（`tests/test_bridge_emit_safety.py` 6 条判据，RED→GREEN，变异自证）：
+不可序列化负载（set / object / NaN / Inf）、含 NaN 的 mapping、
+`evaluate_js` 抛窗口销毁错、无窗口四种场景均不抛；
+合法负载仍正常投递；失败时记 WARNING 日志。
+
+全量：`411 passed, 2 skipped`（0.2.13 基线）→ 加 6 条后 `417 passed, 2 skipped`。
+
 ## 0.2.13 — `search_files` 只剥离行首工作树前缀（内容误删修复）（2026-12-11）
 
 **缺陷**：`mcp_tools/filesystem.py` 的 `search_files` 用
