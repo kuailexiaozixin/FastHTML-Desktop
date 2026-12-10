@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.20 — `install_focus_poll` 的 `on_change` 只在真正变化时触发（2026-12-11）
+
+**缺陷**：`desktop/runtime_bridge.py`（vendored from wesktop）的 handler 判据是
+`new_id is not None and new_id != state["build_id"]`。在默认
+`initial_build_id=None`（**框架自身 `application.py` 正是这样调用**）时，第一次
+成功的 focus 获取只是**记录** build id——`check_and_reload` 因为「没有先前 id 可比」
+正确地**不 reload**——但 handler 却为这次首次捕获触发了 `on_change`。调用方收到
+「build 变了」而什么都没变；在 `on_change` 上做 reload/通知的调用方会对一个
+非事件行事。
+
+**修复**：记录的 id 照常前进（保证下次 focus 的比较基准正确），但 `on_change`
+仅在「先前 id 存在且不同」时触发——与 `check_and_reload` 自己的
+`last_build_id is not None` 守卫口径一致。
+
+**测试**（`tests/test_focus_poll_on_change.py` 6 条判据，RED→GREEN，变异自证）：
+首次捕获**不**触发 on_change 也不 reload（核心判据）；真实变化触发且 reload；
+同 id 不触发；取数失败静默且不丢已记录 id；失败之后的真实变化仍触发；
+显式 `initial_build_id` 时首次 focus 拿同 id 不触发、拿新 id 触发。
+
+全量：`466 passed, 2 skipped`（0.2.19 基线）→ 加 6 条后 `472 passed, 2 skipped`。
+
 ## 0.2.19 — 对话框 `file_types` 字符串归一化（0.2.0 字符爆炸缺陷）（2026-12-11）
 
 **缺陷**：`services/system.py` 的 `open_file_dialog` 与 `save_file_dialog` 都用

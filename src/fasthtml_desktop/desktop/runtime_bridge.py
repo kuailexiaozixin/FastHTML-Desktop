@@ -55,16 +55,31 @@ def check_and_reload(window, version_url, last_build_id, *, clear_cache=True, ti
 
 
 def install_focus_poll(window, version_url, *, on_change=None, initial_build_id=None, timeout=2.0) -> bool:
+    """Poll for a build-id change whenever the window gains focus.
+
+    ``on_change`` fires only on a genuine change. With the default
+    ``initial_build_id=None`` the first successful fetch merely RECORDS the id
+    (and ``check_and_reload`` likewise does not reload on it, because it has no
+    previous id to compare against) — so 0.2.20 makes ``on_change`` stay silent
+    for that first capture too. Firing it there would tell a caller "the build
+    changed" when nothing changed, and a caller that reloads or notifies on
+    it would act on a non-event. The recorded id is always advanced so the next
+    focus compares correctly.
+
+    Returns True when a focus event was found and the handler attached.
+    """
     events = getattr(window, "events", None)
     if events is None:
         return False
     state = {"build_id": initial_build_id}
 
     def _handler(*_args):
-        new_id = check_and_reload(window, version_url, state["build_id"], timeout=timeout)
-        if new_id is not None and new_id != state["build_id"]:
+        previous = state["build_id"]
+        new_id = check_and_reload(window, version_url, previous, timeout=timeout)
+        if new_id is not None and new_id != previous:
             state["build_id"] = new_id
-            if on_change is not None:
+            # 0.2.20：仅当确实存在一个先前 id 时才算「变化」——首次捕获只记录。
+            if previous is not None and on_change is not None:
                 on_change(new_id)
 
     for name in _FOCUS_EVENT_CANDIDATES:
