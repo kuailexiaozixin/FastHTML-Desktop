@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.9 — `JsonStorage` 键名安全 + `post_review_comment` 入参加固（2026-12-11）
+
+两处真实缺陷：
+
+**1. `JsonStorage._validate_key` 只查「是字符串」**（`storage/json_store.py`）
+
+旧实现允许空串 / 纯空白 / `.` / `..` / 含 `\n\r\0` 的键名。这些键写进 JSON 后
+与 JSON-Path 键解析语义撞车（`$..` 通配、`$.` 根），或在「按路径取键」的
+调用方那里是静默 bug。0.2.9 拒绝：空串、纯空白、`{.}`/`{..}`、含 `\n\r\0` 的键。
+**只拒「恰好等于」`.`/`..`**，正常点号键名（`a.b.c`、`..x` 前缀等）照常——
+与 0.2.0 `open_path` 的目录穿越口径不同（那边是归一化后查 `..` 段，这边是键
+名本身）。
+
+**2. `post_review_comment` 入参无本地校验**（`mcp_tools/review.py`）
+
+旧实现把 `file`/`line`/`body` 原样塞进 JSON payload：非 str 的 file/body、
+非 int 的 line、`line < 1` 都会进请求再被服务端拒（或静默接受负行号产生乱序）。
+0.2.9 在发请求前本地校验：
+- `file` 必须是非空 str（`strip()` 后非空）
+- `line` 必须是 int（`bool` 虽是 int 子类但行号不是布尔，显式拒）且 `>= 1`
+- `body` 必须是 str（允许空串——空评论是合法的「仅标记」场景）
+命中即返回可诊断的 `Error: ...`，绝不发坏请求。
+
+**测试**（`tests/test_storage_review_validation.py` 10 条判据，RED→GREEN，变异自证）：
+存储键空/纯空白/`.`/`..`/含 `\n\r\0` 各拒；合法点号键（`a.b.c`/`x..y`/`..x`）回归放行；
+review 空/纯空白 file、非 int line、line<1、非 str body 各拒且不发请求；
+合法输入（含空 body）原样发送。
+
+全量：`384 passed, 2 skipped`（0.2.8 基线）→ 加 10 条后 `394 passed, 2 skipped`。
+
 ## 0.2.8 — `WindowChrome` 校验扩展到背景色/坐标 + `as_window_kwargs` 强制校验（2026-12-11）
 
 0.2.7 及之前 `WindowChrome.validate()` 只校验 `min_size`，且 `as_window_kwargs()`

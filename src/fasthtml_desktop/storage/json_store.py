@@ -69,6 +69,20 @@ class JsonStorage:
     def _validate_key(key: Any) -> None:
         if not isinstance(key, str):
             raise BridgeError("INVALID_PARAMS", "存储键必须是字符串")
+        # 0.2.9：键名安全加固。旧实现只查「是字符串」，允许空串/`.`/`..`/含
+        # 控制字符的键名——这些键写进 JSON 后，`.`/`..` 与某些 JSON 路径
+        # 库的键解析语义撞车（`$..` 通配、`$.` 根），且空键在 dict 里合法但
+        # 在「按路径取键」的调用方那里是静默 bug。现在拒绝：空串、仅
+        # 空白、含 \n\r\0、以及 `.`/`..`（目录穿越语义）。合法业务键
+        # （theme、user.settings、my.key 等）不受影响——只有「恰好等于」
+        # `.`/`..` 才被拒，含点号的正常键名（a.b.c）照常。
+        text = key
+        if not text.strip():
+            raise BridgeError("INVALID_PARAMS", "存储键不能是空串或纯空白")
+        if text in (".", ".."):
+            raise BridgeError("INVALID_PARAMS", "存储键不能是 . 或 ..（路径穿越语义）")
+        if any(c in text for c in "\n\r\0"):
+            raise BridgeError("INVALID_PARAMS", "存储键不能含换行或 NUL 控制字符")
 
     @staticmethod
     def _validate_value(value: Any) -> None:
