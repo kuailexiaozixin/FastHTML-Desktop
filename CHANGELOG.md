@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.28 — `build_window_kwargs` 校验合并后的最终 `min_size`（0.2.8 的绕过路径）（2026-12-11）
+
+**缺陷**：0.2.8 把 `validate()` 挂进了 `as_window_kwargs()`，但
+`application.build_window_kwargs()` **随后覆盖** `kw["min_size"]`（显式几何参数
+优先于 chrome 字段）——真正进 `pywebview.create_window` 的 min_size 是调用方给的
+**未校验值**，0.2.8 的防线被绕过了。`(0, 0)` / `(-5, 100)` / `(1.5, 100)` 这类值
+会直达原生窗口。
+
+**修复**：合并后再校验一次最终 `min_size`——必须是两个**正整数**（`bool` 虽是
+int 子类但作为尺寸是编程错误，显式拒）；形状不是 2 元组也拒。显式 `None` 仍表示
+「让 OS 决定」。
+
+**测试**（`tests/test_build_window_kwargs_validation.py` 13 条判据，RED→GREEN，
+变异自证）：默认 `(200,100)` 透传；8 种坏 min_size（零/负/浮点/bool/字符串/形状错）
+各拒；合法显式值覆盖默认值（回归）；无覆盖时用 chrome 自己的值（回归）；
+0.2.8 的 chrome 校验本身仍生效（无回归）。
+
+全量：`517 passed, 2 skipped`（0.2.27 基线）→ 加 13 条后 `530 passed, 2 skipped`。
+
 ## 0.2.27 — 更新检查对瞬时网络失败重试一次（对标 Electron autoUpdater）（2026-12-11）
 
 **缺口**：`ApplicationUpdater.check()` 只发**一次**请求。一次瞬时网络失败就让整个

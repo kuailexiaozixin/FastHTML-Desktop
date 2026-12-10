@@ -45,6 +45,20 @@ def build_window_kwargs(
     kw["height"] = height
     if min_size is not None:
         kw["min_size"] = min_size
+    # 0.2.28：合并后必须再校验一次。
+    # 0.2.8 把 validate() 挂进 as_window_kwargs()，但这里**随后覆盖**了
+    # kw["min_size"]（显式几何参数优先于 chrome 字段）——真正进 pywebview 的
+    # min_size 是调用方给的未校验值，0.2.8 的防线被绕过了。现在对合并后的最终
+    # min_size 做与 WindowChrome.validate() 同口径的正数校验（显式 None 表示
+    # 让 OS 决定，保留）。
+    if kw.get("min_size") is not None:
+        ms = kw["min_size"]
+        ok = (
+            isinstance(ms, (tuple, list)) and len(ms) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in ms)
+        )
+        if not ok:
+            raise ValueError(f"min_size 必须是两个正整数 (width, height)，得到 {ms!r}")
     return kw
 
 
