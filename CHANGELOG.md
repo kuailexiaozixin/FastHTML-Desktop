@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.22 — `desktop/entries.py` 全部入口 API 统一校验收紧（0.2.2 的姊妹口子）（2026-12-11）
+
+**缺陷**：0.2.2 加固了 `create_entry` 的 `name`，但**姊妹 API 一个都没加固**
+（本轮审计 launcher 时发现）：
+
+- `launcher_path` / `create_launcher` 用 `name` 拼
+  `~/.local/bin/<name>-open`，`"../../evil"` 逃逸 bin 目录后
+  `create_launcher` 会在**任意路径写一个 chmod +x 可执行文件**；
+- `remove_entry` / `remove_launcher` 用 `name` 拼删除路径，
+  `"../../victim"` 变成**任意文件 unlink**；
+- `entry_exists` 用 `name` 拼探测路径，穿越值可探测条目目录之外的文件。
+
+**修复**：把 0.2.2 的校验提取为模块级 `_validate_entry_name()`，所有接收 `name`
+的入口都走它——`create_entry`、`remove_entry`、`entry_exists`、`launcher_name`、
+`launcher_path`、`create_launcher`、`remove_launcher`。合法显示名（"My App"）不变。
+
+**测试**（`tests/test_entry_name_guard.py` 16 条判据，RED→GREEN，变异自证）：
+- `create_launcher` 对 7 种坏名（穿越/`..`/空/`\0`/`\n`）各拒且不写任何文件
+- `remove_entry`/`remove_launcher` 对穿越名各拒，且**沙箱内的受害文件原封不动**
+  （这是「任意文件删除」的直接判据）
+- `entry_exists`/`launcher_path`/`launcher_name` 对穿越名各拒
+- 合法名在全部入口 API 上照常工作（含「remove_entry 同时删除 .desktop 与 launcher」）
+
+全量：`477 passed, 2 skipped`（0.2.21 基线）→ 加 16 条后 `493 passed, 2 skipped`。
+
 ## 0.2.21 — `JsonStorage._write` 原子写失败时自清理临时文件（0.2.0 残file 缺陷）（2026-12-11）
 
 **缺陷**：`storage/json_store.py` 的原子写路径是

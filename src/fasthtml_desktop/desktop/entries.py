@@ -18,6 +18,32 @@ from pathlib import Path, PureWindowsPath
 log = logging.getLogger(__name__)
 
 
+def _validate_entry_name(name: Any) -> str:
+    """Validate a desktop-entry / launcher ``name`` and return it as ``str``.
+
+    0.2.2 introduced this check for ``create_entry``; 0.2.22 found the sibling
+    entry APIs were still unguarded:
+
+    - ``create_launcher`` / ``launcher_path`` built
+      ``~/.local/bin/<name>-open``, so ``"../../evil"`` escaped the bin dir and
+      ``create_launcher`` then **wrote an executable (chmod +x) at an arbitrary
+      path**;
+    - ``remove_entry`` / ``remove_launcher`` / ``entry_exists`` derived delete
+      and existence paths from ``name``, so ``"../../victim"`` became an
+      **arbitrary-file unlink**.
+
+    Every function taking a ``name`` now routes through here: only letters,
+    digits, space, ``_``, ``.`` and ``-`` are allowed, with ``.``/``..``/empty
+    and control characters rejected. Legal display names ("My App") pass.
+    """
+    import re as _re
+    text = str(name)
+    if not text or text in (".", "..") or any(ord(c) < 32 for c in text) \
+            or not _re.fullmatch(r"[A-Za-z0-9 _\-.]+", text):
+        raise ValueError(f"桌面项名称非法（含路径穿越/控制字符）: {name!r}")
+    return text
+
+
 def create_entry(
     name: str,
     command: str,
@@ -41,12 +67,7 @@ def create_entry(
     filesystem write — it is spliced into the entry filename on every platform,
     so a value like ``../evil`` or ``a\0b`` would escape the entry directory.
     """
-    import re as _re
-    _name = str(name)
-    # 只允许字母数字与 _ . - 空格（桌面项显示名），且不得为 . / .. / 空 / 含控制字符。
-    if not _name or _name in (".", "..") or any(ord(c) < 32 for c in _name) \
-            or not _re.fullmatch(r"[A-Za-z0-9 _\-.]+", _name):
-        raise ValueError(f"桌面项名称非法（含路径穿越/控制字符）: {name!r}")
+    _validate_entry_name(name)
     system = platform.system()
     if system == "Linux":
         return _create_linux(name, command, icon=icon, comment=comment, categories=categories)
@@ -62,7 +83,11 @@ def remove_entry(name: str) -> bool:
     """Remove a desktop entry (and its launcher script, if any).
 
     Returns True if something was removed.
+
+    0.2.22: *name* is validated first — it is spliced into the entry/launcher
+    filename, so an unvalidated value made this an **arbitrary-file unlink**.
     """
+    _validate_entry_name(name)
     system = platform.system()
     if system == "Linux":
         removed = _remove_linux(name)
@@ -80,7 +105,12 @@ def remove_entry(name: str) -> bool:
 
 
 def entry_exists(name: str) -> bool:
-    """Check whether a desktop entry already exists for *name* on this platform."""
+    """Check whether a desktop entry already exists for *name* on this platform.
+
+    0.2.22: *name* is validated first so a traversal value cannot probe for a
+    file outside the entry directory.
+    """
+    _validate_entry_name(name)
     system = platform.system()
     if system == "Linux":
         return (_linux_apps_dir() / f"{name}.desktop").exists()
@@ -100,8 +130,12 @@ def _launcher_dir() -> Path:
 
 
 def launcher_name(name: str) -> str:
-    """Derive the launcher script name for an app: slugged name + '-open'."""
-    return name.lower().replace(" ", "-") + "-open"
+    """Derive the launcher script name for an app: slugged name + '-open'.
+
+    0.2.22: *name* is validated first — an unvalidated value would let the
+    derived path escape ``~/.local/bin`` (see :func:`_validate_entry_name`).
+    """
+    return _validate_entry_name(name).lower().replace(" ", "-") + "-open"
 
 
 def launcher_path(name: str) -> Path:
@@ -115,6 +149,9 @@ def create_launcher(name: str, command: str) -> Path:
     *command* must be a fully shell-quoted POSIX command line. Only supported
     on Linux and macOS -- a POSIX shell script cannot execute on Windows, so
     Windows shortcuts must point directly at their target instead.
+
+    0.2.22: *name* is validated before any write — an unvalidated value could
+    place this chmod +x script outside ``~/.local/bin``.
     """
     system = platform.system()
     if system not in ("Linux", "Darwin"):
@@ -130,8 +167,12 @@ def create_launcher(name: str, command: str) -> Path:
 
 
 def remove_launcher(name: str) -> bool:
-    """Remove the launcher script for *name*. Returns True if it existed."""
-    path = launcher_path(name)
+    """Remove the launcher script for *name*. Returns True if it existed.
+
+    0.2.22: *name* is validated first — an unvalidated value made this an
+    arbitrary-file unlink outside ``~/.local/bin``.
+    """
+    path = launcher_path(name)   # validates via launcher_name()
     if path.exists():
         path.unlink()
         return True
