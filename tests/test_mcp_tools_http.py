@@ -15,7 +15,10 @@ def test_stage_branch_sends_post_payload(monkeypatch):
     monkeypatch.setattr(deployment._http, "request", fake)
     assert deployment.stage_branch("http://x", "tok", "feature/a b", "msg") == "ok"
     assert seen["method"] == "POST"
-    assert "feature/a%20b" in seen["path"]  # quote() keeps '/' safe by default
+    # 0.2.12：分支名必须是单个路径段——"/" 编码为 %2F（safe=""）。
+    # 旧版 quote() 默认 safe='/' 会把 "feature/a b" 拆成两段路径（下游 404），
+    # 见 tests/test_deployment_path_encoding.py 与 CHANGELOG 0.2.12。
+    assert seen["path"] == "/api/branches/feature%2Fa%20b/pipeline/stage", seen["path"]
     assert seen["payload"] == {"message": "msg"}
 
 

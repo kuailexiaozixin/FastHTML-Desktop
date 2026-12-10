@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.12 — `deployment` 分支名编码为单一路径段（1 处路由静默 404）（2026-12-11）
+
+**缺陷**：`mcp_tools/deployment.py` 的三个工具（`stage_branch` /
+`create_prod_pr` / `check_pipeline`）用 `quote(qualified_branch)` 拼 URL 路径。
+`urllib.parse.quote` 默认 `safe='/'`，**`/` 不编码**。一个「限定分支名」
+（如 `feature/x`、`user/branch`）因此拼出
+`/api/branches/feature/x/pipeline/stage`——**多出一段路径**，服务端单段分支
+路由匹配不上（静默 404），调用方看不到错误。同样的默认让 `../` 序列原样穿过。
+
+**修复**：新增模块级 `_encode_branch()` 统一走 `quote(str, safe='')`，把 `/`
+编码为 `%2F`，让分支名始终是**单个路径段**。三个工具共用这一个函数（DRY，
+杜绝某一处漏改）。简单分支名（无 `/`）编码前后逐字节一致（回归）。
+
+**测试**（`tests/test_deployment_path_encoding.py` 5 条判据，RED→GREEN，变异自证）：
+- `feature/x` → `/api/branches/feature%2Fx/pipeline/stage`（单段）
+- `user/branch` → `...user%2Fbranch...`
+- `a/b` → `...a%2Fb...`
+- `../evil` 不产生路径穿越段（分支段内无 `/`）
+- 简单分支 `main` 编码前后一致（回归）
+
+全量：`402 passed, 2 skipped`（0.2.11 基线）→ 加 5 条后 `407 passed, 2 skipped`。
+
 ## 0.2.11 — `run_tests` 入参加固（1 处静默契约违背 + 潜在 `TypeError`）（2026-12-11）
 
 `run_tests`（`mcp_tools/testing.py`）的旧实现 `if suite: payload["suite"] = suite`
