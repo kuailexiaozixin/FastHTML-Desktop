@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.32 — `register_sdui_provider` 入参校验 + 拒绝重复注册（0.2.0 静默覆盖缺陷）（2026-12-11）
+
+**缺陷**：`sdui.py` 的 `register_sdui_provider` 是一行
+`_SDUI_PROVIDERS[name] = provider`，三个口子：
+1. 非字符串/空 `name` 被接受 ⇒ `get_sdui_provider(None)` 能「碰巧」工作、
+   `list_sdui_providers()` 可能含垃圾条目；
+2. 非可调用/非 async 的 `provider` 被接受 ⇒ 直到**渲染时**才炸，离注册点很远；
+3. **同名重复注册静默覆盖**第一个 provider ⇒ 命名冲突下 provider 无声丢失。
+
+**修复**：入口三查——`name` 必须是非空 str；`provider` 必须可调用且
+`iscoroutinefunction`（含 `async def __call__` 的可调用对象）；同名拒绝并报
+「已注册」（与 `Bridge.register` 的契约一致）。**校验绝不调用 provider**——
+只为校验而执行一次业务代码是更糟的副作用（首版实现犯过这个错：用
+`isawaitable(provider())` 探类型，已改回 `iscoroutinefunction` + `__call__` 双查）。
+
+**测试**（`tests/test_sdui_provider_registry.py` 15 条判据，RED→GREEN，变异自证）：
+5 种坏 name 各拒、合法 name 注册后可取回；4 种非可调用 provider 各拒、
+sync 函数拒、**注册不执行 provider 函数体**（副效应判据）、async `__call__`
+对象接受；**重复注册拒绝且第一个 provider 存活**（核心判据）；未知名返回 None。
+
+全量：`547 passed, 2 skipped`（0.2.31 基线）→ 加 15 条后 `562 passed, 2 skipped`。
+
 ## 0.2.31 — `forge.toml` 未知配置项不再被静默忽略（拼写错误从「静默失效」变「显式报错」）（2026-12-11）
 
 **缺陷**：`Settings.load` 只挑已知键读、其余一律静默忽略。拼错的表名/键名让配置

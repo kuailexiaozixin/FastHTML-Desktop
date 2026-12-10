@@ -28,6 +28,7 @@ Grouping:
 
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field
@@ -660,7 +661,32 @@ def register_sdui_provider(
     """Register an SDUI provider by name.
 
     A provider is an async callable that returns ``(ui_tree, initial_state)``.
+
+    0.2.32 hardens three gaps in the old one-liner (`_SDUI_PROVIDERS[name] = provider`):
+      1. a non-string / empty ``name`` was accepted, so ``get_sdui_provider(None)``
+         could "work" by accident and list_sdui_providers() could contain junk;
+      2. a non-callable / non-async ``provider`` was accepted and only blew up
+         later, at render time, far from the registration site;
+      3. registering the SAME name twice silently overwrote the first provider —
+         a name collision lost a provider with no error.
     """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("SDUI provider 名称必须是非空字符串")
+    if not callable(provider):
+        raise ValueError(f"SDUI provider 必须是可调用对象（async 函数）: {name}")
+    # 0.2.32: iscoroutinefunction 覆盖 async def 与 async __call__ 的可调用对象，
+    # 且**不会调用 provider**——绝不能为了校验而执行一次业务代码。
+    # 注意：对「带 async __call__ 的实例」要另查它的 __call__，单查实例本身
+    # 在 CPython 里返回 False。
+    is_async = inspect.iscoroutinefunction(provider) or inspect.iscoroutinefunction(
+        getattr(provider, "__call__", None)
+    )
+    if not is_async:
+        raise ValueError(
+            f"SDUI provider 必须是 async 函数（返回 (ui_tree, initial_state)）: {name}"
+        )
+    if name in _SDUI_PROVIDERS:
+        raise ValueError(f"SDUI provider 已注册: {name}（重复注册会覆盖上一个，已拒绝）")
     _SDUI_PROVIDERS[name] = provider
 
 
