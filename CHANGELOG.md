@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.25 — `forge` 预期失败收敛为一行消息（0.2.0 CLI 诊断缺陷）（2026-12-11）
+
+**缺陷**：CLI 最外层 `main()` 直接 `int(args.handler(args))`。于是两类**用户可理解**
+的失败抛原始 traceback（真机实测 `forge dev` 在非项目目录 = **14 行堆栈**）：
+- `SettingsError`（找不到 forge.toml / 配置损坏）
+- `InstanceAlreadyRunning`（单实例应用二次启动）
+
+而 `forge new` 早就用 `[失败] {exc}` + 退出码 1 的写法（见 `_new`）——同样的口径
+没有铺到其他命令。对只想知道「该进哪个目录 / 应用已在运行」的用户，14 行堆栈毫无帮助。
+
+**修复**（`cli.py::main()`）：在最外层只捕获这两类预期错误，输出 `[失败] {exc}` 并
+返回 1。**未预期异常继续照实抛出**——那里的 traceback 本身就是诊断信号，不能吞。
+
+**测试**（`tests/test_cli_error_handling.py` 5 条判据，RED→GREEN，变异自证）：
+- `forge dev` 在无 forge.toml 的目录 → **恰好一行** `[失败] ... forge.toml`、退出 1、无 traceback
+- `InstanceAlreadyRunning` → 一行 `[失败] 应用已经在运行`、退出 1
+- `SettingsError`（配置损坏）→ 一行 `[失败] 配置文件损坏`
+- 未预期异常（`KeyboardInterrupt`）**仍然抛出**（证明最外层捕获是窄的）
+- `forge new` 的失败路径照旧干净（回归）
+
+真机冒烟：`python -m fasthtml_desktop.cli dev` 输出由 14 行堆栈变为
+`[失败] 找不到 forge.toml，请在项目目录运行`。
+
+全量：`503 passed, 2 skipped`（0.2.24 基线）→ 加 5 条后 `508 passed, 2 skipped`。
+
 ## 0.2.24 — `.desktop` 条目的四个字段统一单行校验（0.2.21 的姊妹口子）（2026-12-11）
 
 **缺陷**：`.desktop` 是逐行 `key=value` 格式。0.2.21 给 Debian control 文件加过同样的

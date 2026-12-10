@@ -10,6 +10,8 @@ from . import __version__
 from .commands import build, doctor, icon
 from .commands.new import run as run_new
 from .commands.dev import run as run_dev
+from .instance import InstanceAlreadyRunning
+from .settings import SettingsError
 
 
 def _new(args):
@@ -56,7 +58,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         if stream is not None and hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = make_parser().parse_args(argv)
-    return int(args.handler(args))
+    # 0.2.25：把「用户可理解的失败」收敛成一行消息 + 退出码 1。
+    # 0.2.24 及之前，`forge dev` 在非项目目录（SettingsError）或二次启动
+    # （InstanceAlreadyRunning）时抛**原始 traceback**——14 行堆栈对只想知道
+    # 「该进哪个目录 / 应用已在运行」的用户毫无帮助。`forge new` 早就用
+    # `[失败] {exc}` 的写法（见 _new），这里把同样的口径铺到全部命令。
+    # 只在最外层兜这两类预期错误；未预期异常继续照实抛出（traceback 是诊断信号）。
+    try:
+        return int(args.handler(args))
+    except (SettingsError, InstanceAlreadyRunning) as exc:
+        print(f"[失败] {exc}")
+        return 1
 
 
 if __name__ == "__main__":
