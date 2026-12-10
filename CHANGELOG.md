@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.7 — `installer_path` 文件名安全（1 处路径断裂/穿越）（2026-12-11）
+
+0.2.6 之前 `installer_path` 把 `settings.project.name` / `.version` 直接 f-string
+进安装包文件名。含 `/` 的 name 会让目标路径指向一个**不存在的嵌套目录**
+（`root/build/a/b-V1_x` 里 `a/` 从未创建），后续 `_windows`/`_linux` 的
+`os.replace` 写文件前因父目录缺失而崩，或在 Windows 上静默写到非预期嵌套路径。
+`: " < > | ? *` 在 Windows 是保留文件名字符，同样会让 `os.replace` 抛
+`OSError: [WinError]`。
+
+**修复**（`src/fasthtml_desktop/pkg/installer.py` `installer_path`）：
+返回前校验 `name`/`version` 不含 `/ \ : * ? " < > |` 及 NUL，命中即
+`PackagingError`。与 0.2.2 的 `create_entry` 白名单同口径（覆盖 Windows
+全保留字符集），但作用于安装包文件派生层。
+
+**测试**（`tests/test_installer_path_safety.py` 5 条判据，RED→GREEN，变异自证）：
+- name 含 `/` 拒；name 含 `: " < > | ? * \0` 各拒一条
+- version 含 `/` 拒
+- 合法 name/version（含 `.`/`_`/`-`/空格）在三平台照常派生（回归）
+
+全量：`363 passed, 2 skipped`（0.2.6 基线）→ 加 5 条后 `368 passed, 2 skipped`。
+
 ## 0.2.6 — `ask_user` options 入参加固（1 处静默契约违背）（2026-12-11）
 
 0.2.5 之前 `ask_user` 的 `if options: payload["options"] = options` 让三种输入

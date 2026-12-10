@@ -25,6 +25,14 @@ def installer_path(root: Path, settings: Settings, system: Optional[str] = None)
     suffix = {"Darwin": "macOS.dmg", "Windows": "Windows.exe", "Linux": "Linux.deb"}.get(current)
     if suffix is None:
         raise PackagingError(f"不支持的平台: {current}")
+    # 0.2.7：name/version 是写进文件名的。Windows 拒绝 : " < > | ? * 及控制字符，
+    # Linux/macOS 也拒绝 "/"（目录穿越）。旧代码直接 f-string 拼接，含 "/" 的 name
+    # 会让 installer_path 指向一个不存在的嵌套目录（root/"build"/"a/b-V1_x"），
+    # 后续 _windows/_linux 的 os.replace 在写文件前因父目录不存在而崩，或在
+    # Windows 上静默写到非预期的嵌套路径。
+    for field, value in (("name", settings.project.name), ("version", settings.project.version)):
+        if any(c in value for c in '/\\:*?"<>|\x00'):
+            raise PackagingError(f"[project] {field} 含非法文件名字符（'/' 或 Windows 保留字符），已拒绝")
     return root / "build" / f"{settings.project.name}-V{settings.project.version}_{suffix}"
 
 
