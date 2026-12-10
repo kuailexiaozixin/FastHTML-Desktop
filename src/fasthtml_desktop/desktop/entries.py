@@ -219,6 +219,17 @@ def _create_linux(
     # escaped as %% so they are not parsed as field codes (%U, %f, ...).
     exec_value = command.replace("%", "%%")
 
+    # 0.2.24：.desktop 是逐行 key=value 格式。0.2.21 给 control 文件加过同样的
+    # 单行校验，但这里 Name/Exec/Comment/Categories 四个插值里 comment、
+    # categories 与 command 都**没有**校验——含 \n 的 comment 会注入一个伪造的
+    # key 行（例如 "\nExec=/evil"），categories 含 \n 直接破坏分类解析。
+    # 现在对四个字段统一做单行校验（name 已在 create_entry 入口由
+    # _validate_entry_name 校验，这里再查一次换行/NUL）。
+    for _field, _value in (("name", name), ("command", command),
+                           ("comment", comment), ("categories", categories)):
+        if any(c in _value for c in "\n\r\0"):
+            raise ValueError(f"[desktop] {_field} 必须是单行文本（含换行，已拒绝）")
+
     desktop_path = apps_dir / f"{name}.desktop"
     desktop_path.write_text(
         textwrap.dedent(f"""\

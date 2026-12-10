@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.24 — `.desktop` 条目的四个字段统一单行校验（0.2.21 的姊妹口子）（2026-12-11）
+
+**缺陷**：`.desktop` 是逐行 `key=value` 格式。0.2.21 给 Debian control 文件加过同样的
+单行校验，但 `_create_linux` 的四个插值里 **`comment`、`categories`、`command`
+三个都没校验**：
+- `Comment=<comment>` 含 `\n` ⇒ 注入一个**伪造的 key 行**（如 `"\nExec=/bin/evil"`
+  变成独立的一行）；
+- `Categories=<cats>` 含 `\n` ⇒ 破坏分类解析；
+- `Exec=<command>` 含 `\n` ⇒ 往条目里注入额外 key。
+
+**修复**：`_create_linux` 写文件前对 `name`/`command`/`comment`/`categories`
+四个字段统一做换行/NUL 单行校验（`name` 虽已在 `create_entry` 入口由
+`_validate_entry_name` 校验，这里再查一次换行以兜住直接调内部函数的路径）。
+
+**测试**（`tests/test_desktop_entry_fields.py` 5 条判据，RED→GREEN，变异自证）：
+comment/categories/command 含 `\n` 各拒；comment 含 `\0` 拒；合法条目照常写出且
+**恰好包含既定的 7 个 key**（无注入 extras）、`%` 按 Desktop Entry 规范转义为 `%%`。
+
+全量：`498 passed, 2 skipped`（0.2.23 基线）→ 加 5 条后 `503 passed, 2 skipped`。
+
 ## 0.2.23 — `forge new` 模板渲染不再改写行尾（0.2.0 跨平台可复现性缺陷）（2026-12-11）
 
 **缺陷**：`commands/new.py` 的模板渲染用 `read_text(encoding="utf-8")` /
