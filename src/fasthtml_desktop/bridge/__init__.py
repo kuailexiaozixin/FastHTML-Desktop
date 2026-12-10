@@ -58,9 +58,20 @@ class Bridge:
         self._methods[name] = handler
 
     def register_api(self, api: object) -> None:
-        # A class object carries unbound methods (missing ``self`` at call time).
-        # Instantiate it so registered handlers are bound and actually callable.
-        target: object = api() if isinstance(api, type) else api
+        # 0.2.34: a class whose __init__ needs arguments used to raise a raw
+        # `TypeError: Api.__init__() missing 1 required positional argument` —
+        # technically correct but useless, because the fix is to pass an INSTANCE
+        # (already constructed with its arguments), not the class. Wrap it.
+        if isinstance(api, type):
+            try:
+                target: object = api()
+            except TypeError as exc:
+                raise ValueError(
+                    f"业务 API 类 {api.__name__} 的 __init__ 需要参数（{exc}）；"
+                    "请先构造实例再传入：register_api(Api(config))"
+                ) from exc
+        else:
+            target = api
 
         found = 0
         nested: list[str] = []

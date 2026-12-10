@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.34 — `register_api` 对「需要构造参数的类」给出可诊断报错（0.2.0 原始 TypeError）（2026-12-11）
+
+**缺陷**：`bridge/__init__.py::register_api` 对类对象直接 `api()` 实例化。若类的
+`__init__` 需要参数，抛的是 **`TypeError: NeedsArgs.__init__() missing 1 required
+positional argument: 'config'`**——字面没错但毫无用处：真正的修法是传入**已构造
+的实例**，而读这个报错的人根本不知道框架在替他实例化。实测确认该消息不含任何
+「实例」提示。
+
+**修复**：捕获构造期 `TypeError`，转成 `ValueError`——点名类名、引用原始报错、
+给出可操作提示 `请先构造实例再传入：register_api(Api(config))`。非 `TypeError`
+的构造失败（如 RuntimeError 连接失败）**照实抛出**，不被这条提示掩盖。桥在失败时
+**不留半注册状态**（有判据）。
+
+**测试**（`tests/test_register_api_diagnostics.py` 6 条判据，RED→GREEN，变异自证）：
+需要参数的类 → `ValueError` 含类名/`register_api(Api(config))` 提示/原始 errno，
+且 bridge 为空、无半注册；传构造好的实例照常工作；无参类仍由桥实例化（回归）；
+**模块**路径照常（回归，同时钉住「裸函数不是受支持的输入」这一契约）；
+无 `@api_method` 的类仍报「没有使用 @api_method」（回归）；构造期非 TypeError
+照实传播（不被掩盖）。
+
+全量：`567 passed, 2 skipped`（0.2.33 基线）→ 加 6 条后 `573 passed, 2 skipped`。
+
 ## 0.2.33 — `JsonStorage.delete` 对缺失键不再写盘（无效 IO / 只读盘假失败）（2026-12-11）
 
 **缺陷**：`storage/json_store.py::delete` 读盘 → pop → **无条件 `_write`**。于是
