@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.10 — `SystemService` 文件对话框目录穿越守卫 + 潜在 `NameError`（2026-12-11）
+
+**缺陷 1：三个文件对话框方法的 `directory` 参数无穿越校验**
+（`services/system.py` `open_file_dialog` / `save_file_dialog` / `select_directory`）
+
+0.2.0 加固了 `open_path` 的 `".."` 穿越，但三个对话框方法把 `directory` 参数
+**原样**传给 `webview.create_file_dialog`。在 Windows 上含 `".."` 的 directory
+可能让原生对话框跳到工作区外的任意位置；在部分后端不存在的目录被静默替换成
+cwd，掩盖 bug。0.2.10 加一道与 `open_path` 同型的守卫：`directory` 含 `".."`
+段即 `BridgeError(INVALID_PARAMS)`，不发起对话框。
+
+**缺陷 2：`save_file_dialog` / `select_directory` 潜在 `NameError`**（同文件）
+
+旧代码只在 `open_file_dialog` 顶部 `import webview`，而 `save_file_dialog`
+与 `select_directory` 的方法体里直接引用 `webview.SAVE_DIALOG` /
+`webview.FOLDER_DIALOG`，但没有自己的 `import webview`。只要这两个方法被
+调用且 `directory` 没触发穿越守卫（合法目录），就会抛 `NameError: name
+'webview' is not defined`。0.2.10 在两个方法顶部各加一行 `import webview`
+修复（与 `open_file_dialog` 同口径，惰性导入，不增启动成本）。
+
+**测试**（`tests/test_system_dialog_traversal.py` 5 条判据，RED→GREEN，变异自证）：
+- 三个方法 `directory="../outside"` / `"../../evil"` / `"../sneaky"` 各拒且
+  **不发起**对话框（`window.calls` 为空）
+- 合法目录（`/tmp`）正常发起对话框（回归）
+- 空 `directory`（让 OS 决定）正常放行（回归；旧代码在此场景下 `select_directory`
+  会 `NameError`，0.2.10 修复后才绿）
+
+全量：`394 passed, 2 skipped`（0.2.9 基线）→ 加 5 条后 `399 passed, 2 skipped`。
+
 ## 0.2.9 — `JsonStorage` 键名安全 + `post_review_comment` 入参加固（2026-12-11）
 
 两处真实缺陷：

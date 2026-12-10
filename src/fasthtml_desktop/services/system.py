@@ -95,6 +95,11 @@ class SystemService:
     def open_file_dialog(self, file_types=None, directory: str = "", multiple: bool = True) -> list:
         import webview
         window = self._require_window()
+        # 0.2.10：directory 原样传入 webview.create_file_dialog。pywebview 在部分
+        # 后端对不存在的目录静默回退到当前目录，但含 ".." 的 directory 在 Windows
+        # 上可能跳到工作区外的任意位置——与 0.2.0 open_path 同型，加一道穿越守卫。
+        if directory and ".." in Path(directory).parts:
+            raise BridgeError("INVALID_PARAMS", "dialog 目录包含路径穿越（..），已拒绝")
         result = window.create_file_dialog(
             dialog_type=webview.OPEN_DIALOG, directory=directory,
             allow_multiple=multiple, file_types=tuple(file_types or ["All files (*.*)"]),
@@ -107,6 +112,10 @@ class SystemService:
         ]
 
     def save_file_dialog(self, filename: str = "", file_types=None, directory: str = "") -> str:
+        import webview
+        # 0.2.10：directory 穿越守卫（同 openFileDialog）。
+        if directory and ".." in Path(directory).parts:
+            raise BridgeError("INVALID_PARAMS", "dialog 目录包含路径穿越（..），已拒绝")
         result = self._require_window().create_file_dialog(
             dialog_type=webview.SAVE_DIALOG, directory=directory,
             save_filename=filename, file_types=tuple(file_types or ["All files (*.*)"]),
@@ -114,6 +123,10 @@ class SystemService:
         return str(result[0]) if isinstance(result, (tuple, list)) and result else str(result or "")
 
     def select_directory(self, directory: str = "") -> str:
+        import webview
+        # 0.2.10：directory 穿越守卫（同 openFileDialog）。
+        if directory and ".." in Path(directory).parts:
+            raise BridgeError("INVALID_PARAMS", "dialog 目录包含路径穿越（..），已拒绝")
         result = self._require_window().create_file_dialog(dialog_type=webview.FOLDER_DIALOG, directory=directory)
         return str(result[0]) if isinstance(result, (tuple, list)) and result else str(result or "")
 
