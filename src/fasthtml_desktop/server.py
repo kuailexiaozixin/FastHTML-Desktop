@@ -104,15 +104,34 @@ def start_background(
     thread_name: str = "forge-server",
     deadline_ticks: int = 60,
 ) -> threading.Thread:
-    """Run the ASGI app in a daemon uvicorn thread and wait for readiness."""
+    """Run the ASGI app in a daemon uvicorn thread and wait for readiness.
+
+    0.2.26: surface the server thread's own error instead of a blind 15-second
+    wait. The old loop kept polling for ``deadline_ticks`` and then raised
+    "本地服务未能在 ... 就绪" — which is exactly the message you get when the
+    port is ALREADY IN USE: uvicorn dies in its daemon thread immediately
+    (OSError EADDRINUSE), its traceback is lost, and the user waits 15 s to be
+    told something unrelated. Electron's equivalent reports "address already
+    in use" directly.
+
+    The thread's exception is now captured; the readiness loop exits as soon
+    as the thread has died and re-raises that cause.
+    """
     import uvicorn
 
+    died: list[BaseException] = []
+
     def _serve() -> None:
-        uvicorn.run(asgi_app, host="127.0.0.1", port=port, reload=False)
+        try:
+            uvicorn.run(asgi_app, host="127.0.0.1", port=port, reload=False)
+        except BaseException as exc:  # noqa: BLE001 - recorded for the caller
+            died.append(exc)
 
     thread = threading.Thread(target=_serve, daemon=True, name=thread_name)
     thread.start()
     for _ in range(deadline_ticks):
+        if died:
+            raise RuntimeError(f"本地服务启动失败（{port} 端口可能已被占用）: {died[0]}") from died[0]
         try:
             with urllib.request.urlopen(health_url, timeout=1) as resp:
                 if resp.status == 200:
@@ -120,6 +139,8 @@ def start_background(
         except Exception:
             pass
         threading.Event().wait(0.25)
+    if died:
+        raise RuntimeError(f"本地服务启动失败（{port} 端口可能已被占用）: {died[0]}") from died[0]
     raise RuntimeError(f"本地服务未能在 {health_url} 就绪")
 
 

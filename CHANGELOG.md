@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.26 — `start_background` 直接报告服务线程自身失败（端口占用不再误报）（2026-12-11）
+
+**缺陷**：`server.py::start_background` 轮询 health URL `deadline_ticks` 次后抛
+「本地服务未能在 ... 就绪」。**端口已被占用**时 uvicorn 在 daemon 线程里当场
+死亡（`OSError` EADDRINUSE），traceback 丢失，用户干等满 15 秒后收到一句
+「服务未就绪」——**完全没提示端口被占**。Electron 的同型错误直接报
+"address already in use"。
+
+**修复**：捕获服务线程的异常；就绪循环每轮先检查「线程已死且有异常」，命中立即
+带 `（{port} 端口可能已被占用）` 提示抛出原异常。慢但存活的服务仍走原
+「未能就绪」文案（回归）。
+
+**测试**（`tests/test_server_startup_failure.py` 4 条判据，RED→GREEN，变异自证）：
+端口占用 → 立即抛含真实 errno 的错误；**快速失败**（80 tick ≈ 20 s 的预算下
+< 5 s 返回，证明不再盲目轮询）；健康启动仍返回线程（回归）；
+慢而存活的服务仍得「未能就绪」（回归）。
+
+全量：`508 passed, 2 skipped`（0.2.25 基线）→ 加 4 条后 `512 passed, 2 skipped`。
+
 ## 0.2.25 — `forge` 预期失败收敛为一行消息（0.2.0 CLI 诊断缺陷）（2026-12-11）
 
 **缺陷**：CLI 最外层 `main()` 直接 `int(args.handler(args))`。于是两类**用户可理解**
