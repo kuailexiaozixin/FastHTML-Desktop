@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.5 — `forge doctor` 报告框架自身 + 缺框架时退出码非零（1 处可观测性缺口）（2026-12-11）
+
+0.2.4b 之前 `forge doctor` 只查第三方依赖（fastapi/uvicorn/pywebview/fastmcp/
+pyinstaller/fasthtml/packaging），**框架自身（fasthtml_desktop）不可见**。
+一个损坏/部分卸载的框架是桌面应用开发者最需要知道的事，旧版 doctor 漏了它。
+
+**修复**（`src/fasthtml_desktop/commands/doctor.py`）：
+- `collect()` 新增 `data["framework"]` 与 `data["packages"]["fasthtml_desktop"]`：
+  用 `importlib.metadata.version("fasthtml-desktop")` 读框架自身发行版版本，
+  读不到（未安装/元数据损坏）记 `None`，放进既有 packages 表让「逐个打印」
+  循环一并覆盖。
+- `run()` 返回 `0 if data.get("framework") else 1`：框架缺失时退出码非零，
+  让 CI 以 doctor 退出码做门时能抓住坏安装；第三方依赖（可选 extra）缺失
+  不影响退出码。
+
+**测试**（`tests/test_doctor_framework_check.py` 4 条判据，RED→GREEN，变异自证）：
+- `collect()` 必须含 `framework` 键且在场安装时非 None
+- `packages` 表含 `fasthtml_desktop`
+- 框架缺失时 `run()` 返回 1（CI 门）
+- 框架在场时 `run()` 返回 0 且打印 OK
+
+全量：`355 passed, 2 skipped`（0.2.4 基线）→ 加 4 条后 `359 passed, 2 skipped`。
+
 ## 0.2.4 — `guard_path` 空路径/None 归一化（1 处未受控崩溃）（2026-12-11）
 
 0.2.3 之前 `guard_path(worktree, None)` 抛 `TypeError: unsupported operand
