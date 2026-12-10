@@ -41,10 +41,15 @@ class JsonStorage:
         self._validate_key(key)
         with self._lock:
             data = self._read()
-            existed = key in data
+            if key not in data:
+                # 0.2.33：键不存在时不要写盘。旧实现无条件 _write(data)——每次
+                # 删除不存在的键都要付一次 fsync + os.replace 的全量重写代价
+                # （大 storage.json 上尤其离谱），且会让「删除缺失键」在只读
+                # 磁盘上也失败。dict.pop 对缺失键本就不改语义，这里对齐。
+                return False
             data.pop(key, None)
             self._write(data)
-        return existed
+            return True
 
     def _read(self) -> dict[str, Any]:
         with self._lock:

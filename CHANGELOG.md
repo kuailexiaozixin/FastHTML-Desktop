@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.33 — `JsonStorage.delete` 对缺失键不再写盘（无效 IO / 只读盘假失败）（2026-12-11）
+
+**缺陷**：`storage/json_store.py::delete` 读盘 → pop → **无条件 `_write`**。于是
+删除一个**不存在**的键也要付一次 `fsync` + `os.replace` 的全量重写代价（大
+storage.json 上尤其离谱），并且让「删除缺失键」在**只读磁盘**上也失败——而
+`dict.pop` 对缺失键本就不改语义。
+
+**修复**：键不存在时直接返回 `False`，不写盘（与 `dict.pop` 语义对齐）。
+删除真实键仍照常持久化；文件 mtime 不变（有专门判据）。
+
+**测试**（`tests/test_storage_delete_noop.py` 5 条判据，RED→GREEN，变异自证）：
+删除缺失键 **0 次写盘**、文件 mtime 不变、全新存储文件不被创建；
+删除真实键仍写 1 次且生效（回归）；连续删两次 = True/False（幂等）。
+
+全量：`562 passed, 2 skipped`（0.2.32 基线）→ 加 5 条后 `567 passed, 2 skipped`。
+
 ## 0.2.32 — `register_sdui_provider` 入参校验 + 拒绝重复注册（0.2.0 静默覆盖缺陷）（2026-12-11）
 
 **缺陷**：`sdui.py` 的 `register_sdui_provider` 是一行
