@@ -59,19 +59,32 @@ class ApplicationUpdater:
             return {"code": -1, "msg": "未配置 applicationUpdate.releaseUrl"}
         release = self._get_release()
         if not release["status"]:
-            return {"code": -1, "msg": f"连接更新服务器失败: {release['msg']}"}
+            # 0.2.16：`_get_release` 现在对「响应畸形」与「连接失败」给出各自的
+            # 明确 msg；这里不再一律说「连接更新服务器失败」（旧文案把畸形响应
+            # 误报成网络故障）。
+            return {"code": -1, "msg": f"更新服务器检查失败: {release['msg']}"}
+        # 0.2.16：版本号非法时区分「本地 forge.toml 的 version」与「服务端
+        # version」，否则本地坏版本会被误报成服务端格式错误（用户去查服务器
+        # 而问题其实在自己项目里）。两个版本各自先试解析再比较。
+        local_version = str(self.settings.project.version or "")
+        server_version = str(release["version"] or "")
         try:
-            has_update = self.compare_versions(self.settings.project.version, release["version"])
+            Version(local_version.lstrip("Vv"))
         except InvalidVersion:
-            return {"code": -1, "msg": f"服务端版本号格式不正确: {release['version']}"}
+            return {"code": -1, "msg": f"本地版本号格式不正确: {local_version!r}（forge.toml 的 project.version）"}
+        try:
+            Version(server_version.lstrip("Vv"))
+        except InvalidVersion:
+            return {"code": -1, "msg": f"服务端版本号格式不正确: {server_version!r}"}
+        has_update = Version(server_version.lstrip("Vv")) > Version(local_version.lstrip("Vv"))
         if not has_update:
-            return {"code": 1, "msg": f"{self.settings.project.version} 已是最新版本"}
+            return {"code": 1, "msg": f"{local_version} 已是最新版本"}
         return {
             "code": 0,
-            "msg": f"有新版 {release['version']}，当前版本为 {self.settings.project.version}",
-            "htmlUrl": release["htmlUrl"],
-            "assets": release["assets"],
-            "body": release["body"],
+            "msg": f"有新版 {server_version}，当前版本为 {local_version}",
+            "htmlUrl": release.get("htmlUrl", ""),
+            "assets": release.get("assets", []),
+            "body": release.get("body", ""),
         }
 
     def download(self) -> dict[str, Any]:
@@ -138,11 +151,18 @@ class ApplicationUpdater:
             )
             response.raise_for_status()
             payload = response.json()
+            # 0.2.16：`_get_release` 曾经用 `payload["name"]` 兜底——tag_name
+            # 与 name 同时缺失（某些 draft/prerelease 响应）时抛 KeyError，被外层
+            # except 捕成「连接更新服务器失败: 'name'」——把「响应畸形」误报成
+            # 「网络失败」。现在用 .get() 链，缺版本字段时返回明确诊断。
+            version = payload.get("tag_name") or payload.get("name") or ""
+            if not version:
+                return {"status": False, "msg": "更新服务器响应缺少版本字段（tag_name/name）"}
             return {
                 "status": True,
-                "version": payload.get("tag_name") or payload["name"],
-                "htmlUrl": payload["html_url"],
-                "assets": payload.get("assets", []),
+                "version": version,
+                "htmlUrl": payload.get("html_url") or "",
+                "assets": payload.get("assets") or [],
                 "body": payload.get("body") or "",
             }
         except Exception as exc:

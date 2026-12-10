@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.16 — 更新检查诊断区分本地/服务端坏版本 + 畸形响应不再误报网络失败（2026-12-11）
+
+**缺陷 1：坏版本始终被误报成「服务端格式不正确」**（`check()`）
+
+`ApplicationUpdater.check()` 捕获 `InvalidVersion` 一律返回
+「服务端版本号格式不正确」——即使坏版本是**本地** `forge.toml` 的
+`project.version`。`select_asset()`/`sha256_from_digest()` 在同文件里都有严格
+校验，唯独版本比较路径把本地坏配置的错误指向了服务器，用户会去查服务器而
+问题自始至终在自己项目里。
+
+**修复**：`check()` 对本地/服务端各自独立 `Version(...)` 解析，失败时点名是哪一侧：
+- 本地坏 → 「本地版本号格式不正确: 'xxx'（forge.toml 的 project.version）」
+- 服务端坏 → 「服务端版本号格式不正确: 'xxx'」
+
+**缺陷 2：`_get_release()` 对畸形响应误报「连接更新服务器失败」**
+
+`payload.get("tag_name") or payload["name"]` 在 tag_name 与 name 同时缺失时
+抛 `KeyError`，被外层 except 捕成「连接更新服务器失败: 'name'」——把响应
+畸形误报成网络故障，用户去查网络而真实原因是 draft/prerelease 缺名字。
+
+**修复**：`.get()` 链兜底，缺版本字段返回明确「响应缺少版本字段
+（tag_name/name）」；无版本字段时 check() 不再把它当连接失败。
+
+**测试**（`tests/test_update_check_diagnostics.py` 6 条判据，RED→GREEN，变异自证）：
+- 本地坏版本 → 报「本地」，服务端坏 → 报「服务端」，干净检查 → 报有新版/已是最新
+- 畸形响应 → 报「版本字段」而非「连接更新服务器失败」
+
+全量：`437 passed, 2 skipped`（0.2.15 基线）→ 加 6 条后 `443 passed, 2 skipped`。
+
 ## 0.2.15 — 下载大小不可解析时不再中断更新（`_as_size`）（2026-12-11）
 
 **缺陷**：`update/application_update.py` 两处 `int()` 会在真实服务器上抛错：
