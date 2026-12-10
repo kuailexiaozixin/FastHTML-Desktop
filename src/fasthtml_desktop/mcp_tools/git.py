@@ -85,7 +85,26 @@ def git_commit(worktree: str, message: str) -> str:
 
 
 def git_log(worktree: str, count: int = 20) -> str:
-    """Show recent commit log (oneline format)."""
+    """Show recent commit log (oneline format).
+
+    0.2.35: *count* is validated before use. The old `max(1, min(count, 100))`
+    crashed with a raw TypeError for the MCP-shaped inputs an agent actually
+    sends — `count="20"` (a JSON string) and `count=None` — and silently
+    clamped `True` to 1 (bool is an int subclass, but a boolean is not a
+    count). A non-numeric value now returns a diagnosable "Error: ..." string
+    like the rest of the tool surface, instead of a traceback.
+    """
+    if isinstance(count, bool):
+        # bool is an int subclass, but a boolean is not a count — reject it
+        # rather than silently coercing False -> 0 -> clamped 1.
+        return "Error: count must be an integer"
+    if not isinstance(count, int):
+        # Tolerate the common "20" / 20.0 / " 20 " shapes rather than failing.
+        try:
+            coerced = int(count.strip()) if isinstance(count, str) else int(count)
+        except (TypeError, ValueError):
+            return "Error: count must be an integer"
+        count = coerced
     # Clamp count to a reasonable range.
     n = max(1, min(count, 100))
     stdout, stderr, rc = _run(worktree, "log", "--oneline", f"-{n}")

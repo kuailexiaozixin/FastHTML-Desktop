@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.35 — `git_log` 的 `count` 入参加固（0.2.0 原始 TypeError）（2026-12-11）
+
+**缺陷**：`mcp_tools/git.py::git_log` 只用 `max(1, min(count, 100))` 钳位。MCP 场景下
+agent 真实会送的几种输入直接**裸抛 TypeError**（已逐例实测）：
+- `count="20"`（JSON 字符串）→ `TypeError: '<' not supported between 'int' and 'str'`
+- `count=None` → `TypeError: '<' not supported between 'int' and 'NoneType'`
+另有 `count=True` 被静默钳成 1（bool 是 int 子类，但布尔不是计数）。
+
+**修复**：入口先类型处理——`bool` **直接拒**（不是钳位）；非 int 则尝试把
+`"20"` / `" 20 "` / `20.0` 这类常见形状**转换**，转换不了返回工具面统一的
+`Error: count must be an integer`（而不是 traceback）；仍是 int 的照旧钳到 [1, 100]。
+
+**测试**（`tests/test_git_log_count_validation.py` 19 条判据，RED→GREEN，变异自证）：
+7 种非数值（None/"abc"/""/空白/dict/list/object）各拒且**不跑 git**；
+bool 两个值各拒；9 组可转换形状（`"20"`/`" 20 "`/`20.0`/0/-5/1/100/5000/`"5000"`）
+逐位断言最终 `-N`；默认 `count=20` 逐字节不变（回归）。
+
+> 过程如实记录：首版实现把 bool 也送去「转换」，`False → 0 → 钳成 1` 仍会跑命令——
+> 是测试的 `test_bool_count_is_not_an_int` 抓住的，已改成「bool 直接拒」。
+
+全量：`573 passed, 2 skipped`（0.2.34 基线）→ 加 19 条后 `592 passed, 2 skipped`。
+
 ## 0.2.34 — `register_api` 对「需要构造参数的类」给出可诊断报错（0.2.0 原始 TypeError）（2026-12-11）
 
 **缺陷**：`bridge/__init__.py::register_api` 对类对象直接 `api()` 实例化。若类的
