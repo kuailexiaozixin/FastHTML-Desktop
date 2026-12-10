@@ -141,8 +141,16 @@ def search_files(worktree: str, pattern: str, path: str = "") -> str:
 
     # Make paths relative to worktree for readability. Use os.sep so the
     # prefix strip is correct on Windows (backslash) as well as POSIX.
+    # 0.2.13: strip only the LEADING prefix of each line. The previous
+    # `result.stdout.replace(wt_prefix, "")` also matched the worktree path
+    # INSIDE a matched line's content (e.g. a log line printing the absolute
+    # path of a sibling file), silently deleting real content from the
+    # agent's search result.
     wt_prefix = str(wt.resolve()) + os.sep
-    output = result.stdout.replace(wt_prefix, "")
+    stripped = []
+    for line in result.stdout.split("\n"):
+        stripped.append(line[len(wt_prefix):] if line.startswith(wt_prefix) else line)
+    output = "\n".join(stripped)
 
     # Truncate if very long.
     lines = output.splitlines()

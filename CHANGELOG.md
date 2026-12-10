@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.13 — `search_files` 只剥离行首工作树前缀（内容误删修复）（2026-12-11）
+
+**缺陷**：`mcp_tools/filesystem.py` 的 `search_files` 用
+`result.stdout.replace(wt_prefix, "")` 把 ripgrep 输出里的工作树绝对路径
+批量替换成相对路径。`str.replace` 是**全局**替换——任何一行**内容**中恰好
+出现的绝对路径（例如日志行打印了同级文件的绝对路径、堆栈里的完整路径）
+也被一并删除，**静默损坏 agent 拿到的搜索结果**。搜索工
+具的返回值是 agent 决策依据，内容被改动比不返回更糟。
+
+**修复**：改为逐行处理，只在该行**以** `wt_prefix` 开头时才剥离（ripgrep
+的 `<file>:<line>:<match>` 位置列正是这个前缀）；内容中的同名路径一律保留。
+200 行截断逻辑随 rewrite 一并保持。
+
+**测试**（`tests/test_search_files_prefix_strip.py` 4 条判据，RED→GREEN，变异自证）：
+- 行首前缀被剥离、内容里内嵌的同级文件绝对路径保留
+- 中段含工作树路径的匹配行逐字保留（0.2.13 核心判据，旧 `replace` 实现下必红）
+- 普通匹配行仍变相对路径（回归）
+- 250 行输出仍正确截断到 200 行 +「50 more lines」（回归）
+
+全量：`407 passed, 2 skipped`（0.2.12 基线）→ 加 4 条后 `411 passed, 2 skipped`。
+
 ## 0.2.12 — `deployment` 分支名编码为单一路径段（1 处路由静默 404）（2026-12-11）
 
 **缺陷**：`mcp_tools/deployment.py` 的三个工具（`stage_branch` /
