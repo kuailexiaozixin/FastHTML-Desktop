@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.21 — `JsonStorage._write` 原子写失败时自清理临时文件（0.2.0 残file 缺陷）（2026-12-11）
+
+**缺陷**：`storage/json_store.py` 的原子写路径是
+`temporary.open → json.dump → flush → fsync → os.replace`。旧实现在这个链上
+任何一步抛错（flush/fsync 遇磁盘满、dump 序列化失败、进程被 kill）都会留下一个
+孤立的 `<name>.storage.json.part` 残file。下一次写会用 `"w"` 截断复用它，
+所以同时最多只有一份；但**写入持续失败时它会一直留着**，应用数据目录累积残file。
+
+**修复**：`_write` 包一层 try/except BaseException——失败即 `unlink` 临时文件
+再原样抛异常，成功才 `os.replace`。提交态的 `storage.json` 永不被半写损坏，
+失败不留残file。
+
+**测试**（`tests/test_storage_write_cleanup.py` 5 条判据，RED→GREEN，变异自证）：
+`os.replace` 失败、`json.dump` 半写失败、`os.fsync` 磁盘满三种失败各自断言
+**无 `.part` 残file** 且原 `storage.json` 完好；正常写无残file（回归）；
+一次失败后存储仍可用、后续写干净（flaky replace 场景）。
+
+> 注：`set()` 的 `_validate_value` 早已在上游拒绝不可序列化值，所以 dump 失败
+> 用例直接测 `_write` 自身契约（这正是被测量的单元）。
+
+全量：`472 passed, 2 skipped`（0.2.20 基线）→ 加 5 条后 `477 passed, 2 skipped`。
+
 ## 0.2.20 — `install_focus_poll` 的 `on_change` 只在真正变化时触发（2026-12-11）
 
 **缺陷**：`desktop/runtime_bridge.py`（vendored from wesktop）的 handler 判据是

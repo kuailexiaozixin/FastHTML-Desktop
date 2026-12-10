@@ -59,11 +59,23 @@ class JsonStorage:
     def _write(self, value: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(self.path.suffix + ".part")
-        with temporary.open("w", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, self.path)
+        # 0.2.21：原子写必须自己打扫。旧实现在 temporary.open → os.replace 之间
+        # 任何一步失败（flush/fsync 遇磁盘满、dump 序列化失败、进程被 kill）都会
+        # 留下一个孤立的 `<name>.part` 残file；反复失败会让应用数据目录累积残file
+        # （虽然下一条写会用 "w" 截断复用它，但写入一直失败时它会一直留着）。
+        # 现在失败即 unlink 临时文件再抛，成功才 os.replace。
+        try:
+            with temporary.open("w", encoding="utf-8") as stream:
+                json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        except BaseException:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _validate_key(key: Any) -> None:
