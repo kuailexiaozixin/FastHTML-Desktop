@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.8 — `WindowChrome` 校验扩展到背景色/坐标 + `as_window_kwargs` 强制校验（2026-12-11）
+
+0.2.7 及之前 `WindowChrome.validate()` 只校验 `min_size`，且 `as_window_kwargs()`
+从不调用 `validate()`——也就是说**唯一那道 min_size 防线在不显式调 validate() 的
+调用路径上是死的**。同时 `background_color` / `x` / `y` 三项完全无校验，坏值
+（如 `"red"` 或负坐标）会原样进 `webview.create_window`，原生后端要么崩、要么
+静默错渲染。
+
+**修复**（`src/fasthtml_desktop/desktop/window_chrome.py`）：
+- `validate()` 扩展：`background_color` 必须是 `#RRGGBB` 十六进制串（与
+  0.2.0 `Settings` 的 `window.backgroundColor` 同口径）；`x`/`y` 必须是 `>= 0`
+  的 int 或 `None`（`bool` 虽是 int 子类，但作为坐标是编程错误，显式拒）。
+- `as_window_kwargs()` 先跑 `validate()` 再生成参数字典：坏 chrome 在到原生
+  窗口前就被拒，而不是后端半建好窗口后才炸。默认 `WindowChrome()`
+  （`#FFFFFF` + `(200,100)`）仍合法，`application.build_window_kwargs` 路径无回归。
+
+**测试**（`tests/test_window_chrome_validation.py` 16 条判据，RED→GREEN，变异自证）：
+默认 chrome 合法（回归）；6 种坏背景色（`red`/`#FFF`/`GGGGGG`/`#12345`/空/空白）各拒；
+4 种合法 hex 放行；负 `x` 拒、非 int `y` 拒、`bool` 作 `x` 拒、`None` 坐标放行；
+`as_window_kwargs()` 对坏 chrome 抛错（0.2.8 新防线）+ 好 chrome 返回完整 kwargs。
+
+全量：`368 passed, 2 skipped`（0.2.7 基线）→ 加 16 条后 `384 passed, 2 skipped`。
+
 ## 0.2.7 — `installer_path` 文件名安全（1 处路径断裂/穿越）（2026-12-11）
 
 0.2.6 之前 `installer_path` 把 `settings.project.name` / `.version` 直接 f-string

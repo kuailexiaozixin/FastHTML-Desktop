@@ -57,11 +57,38 @@ class WindowChrome:
 
 
     def validate(self) -> None:
-        """Reject nonsensical geometry (DeskForge addition, TDD-covered)."""
+        """Reject nonsensical geometry/colors (TDD-covered).
+
+        0.2.8: extended beyond min_size to also cover background_color and
+        x/y, which were previously accepted verbatim and forwarded to
+        webview.create_window where a bad value either crashes the backend
+        or silently mis-renders.
+        """
         if self.min_size[0] <= 0 or self.min_size[1] <= 0:
             raise ValueError("min_size components must be positive")
+        # background_color must be a #RRGGBB hex string (pywebview's own
+        # contract); bare colour names ("red") or malformed hex are rejected
+        # so a typo doesn't reach the native window and crash the backend.
+        bg = str(self.background_color).strip()
+        import re
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", bg):
+            raise ValueError(
+                f"background_color must be a #RRGGBB hex string, got {self.background_color!r}"
+            )
+        # x/y are absolute window positions; None means "let the OS decide",
+        # a negative or non-int value is a programming error.
+        for axis, val in (("x", self.x), ("y", self.y)):
+            if val is not None and (not isinstance(val, int) or isinstance(val, bool)):
+                raise ValueError(f"{axis} must be an int or None, got {type(val).__name__}")
+            if isinstance(val, int) and val < 0:
+                raise ValueError(f"{axis} must be >= 0, got {val}")
 
     def as_window_kwargs(self) -> dict[str, object]:
-        """The chrome as ``webview.create_window`` keyword arguments."""
+        """The chrome as ``webview.create_window`` keyword arguments.
+
+        0.2.8: runs validate() first so a malformed chrome is rejected before
+        it reaches the native window, not after the backend half-creates it.
+        """
+        self.validate()
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
