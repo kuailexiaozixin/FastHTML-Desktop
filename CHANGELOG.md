@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.18 — `git_commit` 先校验提交信息再动索引（0.2.0 副效应缺陷）（2026-12-11）
+
+**缺陷**：`mcp_tools/git.py::git_commit` 的顺序是「先 `git add -A`，再
+`git commit -m <message>`」。空消息或非字符串消息会让**整个工作区被 stage**，
+然后 commit 失败——**非法输入留下了脏索引**这个副效应。非字符串 message 还会
+作为 argv 元素进 subprocess，抛 `TypeError` 而不是可诊断的错误串。
+
+**修复**：入口先校验 `message` 必须是非空 str，不合法则直接返回
+`Error: commit message must be a non-empty string`，**一条 git 命令都不跑**。
+合法消息的「先 stage 后 commit」顺序保留（`git add -A` → `git commit -m`）。
+「nothing to commit」分支的友好文案保留。
+
+**测试**（`tests/test_git_commit_validation.py` 5 条判据，RED→GREEN，变异自证）：
+空消息 / 空串 / 非字符串（None、42、dict、list）各拒且 **git 命令记录为空**
+（即索引未被触碰）；合法消息按「add -A → commit -m」原序执行（回归）；
+「nothing to commit」仍映射为友好文案（回归）。
+
+全量：`451 passed, 2 skipped`（0.2.17 基线）→ 加 5 条后 `456 passed, 2 skipped`。
+
 ## 0.2.17 — `open_path` 正确解码 `file://` URI（0.2.0 加固引入的回归修复）（2026-12-11）
 
 **这是 0.2.0 自己的加固引入的回归**（本轮自查发现并修复）：

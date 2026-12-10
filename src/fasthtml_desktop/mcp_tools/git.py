@@ -57,7 +57,17 @@ def git_diff(worktree: str, path: str = "") -> str:
 
 
 def git_commit(worktree: str, message: str) -> str:
-    """Stage all changes and commit with the given message."""
+    """Stage all changes and commit with the given message.
+
+    0.2.18: validate the message BEFORE staging. The old order ran
+    ``git add -A`` first and only then ``git commit -m <message>``, so a call
+    with an empty / non-string message staged the whole worktree and then
+    failed the commit — leaving a dirty index as a side effect of invalid
+    input. A non-string message also reached subprocess as an argv element and
+    raised TypeError instead of a diagnosable error.
+    """
+    if not isinstance(message, str) or not message.strip():
+        return "Error: commit message must be a non-empty string"
     # Stage everything.
     _, stderr, rc = _run(worktree, "add", "-A")
     if rc != 0:
