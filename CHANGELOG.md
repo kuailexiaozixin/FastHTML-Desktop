@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.11 — `run_tests` 入参加固（1 处静默契约违背 + 潜在 `TypeError`）（2026-12-11）
+
+`run_tests`（`mcp_tools/testing.py`）的旧实现 `if suite: payload["suite"] = suite`
+让三种输入行为不一致：`None`/空串静默跳过（意图内但无法区分），而**非 str 的
+suite/pattern 被原样塞进 JSON payload**——服务端收到 `{"suite": 42}` 而非
+`{"suite": "42"}`（静默的契约违背），且 `_http.request` 里的 `json.dumps` 对
+set/None 等不可序列化值会抛不透明的 `TypeError`，而非可诊断报错。
+
+**修复**（`src/fasthtml_desktop/mcp_tools/testing.py` `run_tests`）：发请求前本地校验——
+`suite`/`pattern` 必须是 `str`（允许空串=「不过滤」，与旧 `if suite` 真值语义一致但
+更明确）；其它类型返回可诊断的 `Error: suite must be a string` /
+`Error: pattern must be a string`，**绝不发坏请求**。
+
+**测试**（`tests/test_run_tests_validation.py` 3 条判据，RED→GREEN，变异自证）：
+- 非 str suite（`42`/`{"s":1}`/`["a"]`/`None`）各拒且不发请求
+- 非 str pattern（同上）各拒且不发请求
+- 合法字符串 filter 原样发送；空 filter 产生空 payload（不附 `""` 键，回归）
+
+全量：`399 passed, 2 skipped`（0.2.10 基线）→ 加 3 条后 `402 passed, 2 skipped`。
+
 ## 0.2.10 — `SystemService` 文件对话框目录穿越守卫 + 潜在 `NameError`（2026-12-11）
 
 **缺陷 1：三个文件对话框方法的 `directory` 参数无穿越校验**
