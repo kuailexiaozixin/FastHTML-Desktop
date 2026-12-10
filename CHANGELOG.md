@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.4 — `guard_path` 空路径/None 归一化（1 处未受控崩溃）（2026-12-11）
+
+0.2.3 之前 `guard_path(worktree, None)` 抛 `TypeError: unsupported operand
+type(s) for /: 'WindowsPath' and 'NoneType'`——MCP 工具桥接层没有捕获
+`TypeError`，会以未受控 `INTERNAL_ERROR` 形式暴露给 agent。同时
+`guard_path(wt, "  ")`（纯空白）静默解析到 worktree 根目录但没有明确契约。
+
+**修复**（`src/fasthtml_desktop/mcp_tools/_paths.py` `guard_path`）：
+入口把 `None` / 空串 / 纯空白归一化为 `"."`（与 `list_files` /
+`search_files` 既有的 `path or "."` 写法一致），消除 `TypeError` 崩溃，
+统一为「空路径 = worktree 根」的干净契约。穿越校验逻辑不变。
+
+**测试**（`tests/test_guard_path_empty.py` 6 条判据，RED→GREEN，变异自证）：
+- `None` / `""` / `"   "` / `"."` 各自解析到 worktree 根（修复前 None 转红）
+- `../` 穿越仍拒（回归）
+- 合法相对路径仍正常解析（回归）
+
+全量：`349 passed, 2 skipped`（0.2.3 基线）→ 加 6 条后 `355 passed, 2 skipped`。
+
 ## 0.2.3 — `forge new` 项目名校验收紧（4 处真实缺陷）（2026-12-11）
 
 0.2.2 收紧了 `create_entry(name)` 的穿越/控制字符校验，但 CLI 脚手架入口

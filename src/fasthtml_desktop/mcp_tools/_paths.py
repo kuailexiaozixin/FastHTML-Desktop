@@ -20,7 +20,17 @@ def guard_path(worktree: Path, relative: str) -> Path:
     ``os.sep`` differences on Windows).
 
     Raises ValueError on any path that escapes the worktree.
+
+    0.2.4: normalizes empty/whitespace/None ``relative`` to the worktree root
+    (the same behavior ``list_files`` and ``search_files`` already apply via
+    ``path or "."``). Before this, ``guard_path(wt, None)`` raised
+    ``TypeError: unsupported operand type(s) for /: 'WindowsPath' and
+    'NoneType'`` — an unguarded crash that surfaced as INTERNAL_ERROR at the
+    MCP bridge. Now it resolves to the worktree root, consistent with the
+    other tools' use of the guard.
     """
+    if relative is None or str(relative).strip() == "":
+        relative = "."
     resolved = (worktree / relative).resolve()
     worktree_resolved = worktree.resolve()
     if not resolved.is_relative_to(worktree_resolved):
