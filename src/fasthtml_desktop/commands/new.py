@@ -33,11 +33,17 @@ def run(name: str, directory: str | None = None) -> Path:
     repl = {"{{APP_NAME}}": name, "{{APP_SLUG}}": slug}
     for path in target.rglob("*"):
         if path.is_file():
+            # 0.2.23：读写都用 newline="" —— 不做换行翻译。
+            # 旧代码用 read_text()/write_text() 的默认 newline=None，在 Windows 上
+            # 写回时会把每个文件的 LF 全变成 CRLF（os.linesep）：同一份模板在
+            # Windows 与 Linux/macOS 脚手出的项目行尾不同，仓库里没有 .gitattributes
+            # 的团队会看到整片无意义 diff，跨平台脚手架不可复现。
+            # newline="" 让字节精确往返，改变的只有占位符本身。
             try:
-                text = path.read_text(encoding="utf-8")
+                text = path.read_text(encoding="utf-8", newline="")
             except (UnicodeDecodeError, OSError):
                 continue
             for old, new in repl.items():
                 text = text.replace(old, new)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="")
     return target

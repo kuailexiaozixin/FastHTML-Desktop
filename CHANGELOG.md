@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.23 — `forge new` 模板渲染不再改写行尾（0.2.0 跨平台可复现性缺陷）（2026-12-11）
+
+**缺陷**：`commands/new.py` 的模板渲染用 `read_text(encoding="utf-8")` /
+`write_text(text, encoding="utf-8")`，默认 `newline=None` 在写回时做换行翻译。
+在 Windows 上这会把**每个被渲染文件的 LF 全变成 CRLF**（已探针逐字节确认）：
+同一份模板在 Windows 与 Linux/macOS 脚手出的项目行尾不同——脚手架不可复现，
+且没有 `.gitattributes` 的团队会看到整片无意义 diff。
+
+**修复**：读写都加 `newline=""`——**不做换行翻译**，字节精确往返，改变的只有
+`{{APP_NAME}}`/`{{APP_SLUG}}` 占位符本身。LF 模板保持 LF、CRLF 模板保持 CRLF，
+非 UTF-8 文件照旧整体跳过。
+
+**测试**（`tests/test_scaffold_line_endings.py` 5 条判据，RED→GREEN，变异自证）：
+LF 文件保持 LF（核心判据）；CRLF 文件保持 CRLF；占位符仍被替换（回归）；
+二进制文件不被破坏（回归）；两次脚手架产出字节一致（确定性）。
+
+全量：`493 passed, 2 skipped`（0.2.22 基线）→ 加 5 条后 `498 passed, 2 skipped`。
+
 ## 0.2.22 — `desktop/entries.py` 全部入口 API 统一校验收紧（0.2.2 的姊妹口子）（2026-12-11）
 
 **缺陷**：0.2.2 加固了 `create_entry` 的 `name`，但**姊妹 API 一个都没加固**
