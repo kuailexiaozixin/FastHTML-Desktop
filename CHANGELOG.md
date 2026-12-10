@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.15 — 下载大小不可解析时不再中断更新（`_as_size`）（2026-12-11）
+
+**缺陷**：`update/application_update.py` 两处 `int()` 会在真实服务器上抛错：
+
+1. `_download` 里 `total_size = size or int(response.headers.get("Content-Length", 0))`——
+   `Content-Length` **存在但为空/非数字**（代理改写、分块传输的变体）时 `int("")` 抛
+   `ValueError`；
+2. `_download_release` 里 `int(asset.get("size", 0))`——release JSON 经中转后
+   `size` 为 `null`/非数字时抛 `TypeError`。
+
+两处都被外层通用 `except Exception as exc` 捕成一句 `invalid literal for int()...`，
+**一个字节都没拿到就中断了整个更新**。中继/流式镜像恰恰是这种情形——而 SHA-256
+校验本来还在把关完整性，不该被一个只影响进度显示的元数据搞崩。
+
+**修复**：新增模块级 `_as_size(value)`：把任何 size 形态收敛为非负 int，
+`None`/空串/非数字一律记 0（「大小未知」）。`_download` 与 `_download_release`
+都改走它。大小未知时降级为 `percentage: 0` 与 `N B / 0 B`，下载照常完成。
+
+**测试**（`tests/test_download_size_coercion.py` 20 条判据，RED→GREEN，变异自证）：
+- `_as_size` 13 种输入（int/数字串/None/空/空白/非数字/负数/容器/对象）逐一定性
+- `Content-Length` 为 `""`/`"   "`/`"not-a-number"`/缺失时下载仍成功落盘
+- 大小未知时进度回调仍触发
+- asset `size: null` 时 release 流程不 TypeError（size 收敛为 0）
+
+全量：`417 passed, 2 skipped`（0.2.14 基线）→ 加 20 条后 `437 passed, 2 skipped`。
+
 ## 0.2.14 — `Bridge.emit()` 改为「投递失败即丢弃」的触发后不管契约（2026-12-11）
 
 **缺陷**：`bridge/__init__.py` 的 `emit()` 裸调 `json.dumps(data, allow_nan=False)`。

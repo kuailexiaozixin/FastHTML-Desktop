@@ -25,6 +25,23 @@ class _DownloadCancelled(Exception):
     pass
 
 
+def _as_size(value: Any) -> int:
+    """Coerce a size-ish value to a non-negative int, 0 when unknown/unparseable.
+
+    0.2.15: GitHub's asset ``size`` is an int, but a proxy/relay may hand back
+    a string ("1234"), null, or an empty value; ``Content-Length`` may be absent
+    (chunked transfer), empty, or non-numeric. ``int()`` on any of those raises
+    and used to abort an otherwise fine download with an opaque message.
+    """
+    if value is None or value == "":
+        return 0
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return result if result > 0 else 0
+
+
 ProgressCallback = Callable[[dict[str, Any]], None]
 
 
@@ -91,7 +108,7 @@ class ApplicationUpdater:
             if self._cancelled.is_set():
                 return {"code": -2, "msg": "取消更新"}
             result = self._download(
-                asset["browser_download_url"], path, int(asset.get("size", 0)), digest
+                asset["browser_download_url"], path, _as_size(asset.get("size")), digest
             )
             if result["msg"] != "连接超时":
                 if result["status"]:
@@ -209,7 +226,14 @@ class ApplicationUpdater:
                 with httpx.Client(follow_redirects=True) as client:
                     with client.stream("GET", url, timeout=httpx.Timeout(15.0, connect=5.0)) as response:
                         response.raise_for_status()
-                        total_size = size or int(response.headers.get("Content-Length", 0))
+                        # 0.2.15：Content-Length 可能缺失、为空或为非数字（分块传输、
+                        # 代理改写）。旧代码 int(...) 直接抛 ValueError，被外层通用
+                        # except 捕成一句 "invalid literal for int()" 的废报错并中断下载。
+                        # 不可解析的 Content-Length 一律当「大小未知」(0)。同理 caller
+                        # 传来的 size 也可能非数字，一并收敛。
+                        total_size = _as_size(size)
+                        if total_size == 0:
+                            total_size = _as_size(response.headers.get("Content-Length"))
                         downloaded = 0
                         for chunk in response.iter_bytes(chunk_size=64 * 1024):
                             if self._cancelled.is_set():
