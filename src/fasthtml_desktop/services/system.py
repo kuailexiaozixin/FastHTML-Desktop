@@ -38,8 +38,51 @@ class SystemService:
             raise BridgeError("INVALID_PARAMS", "path 必须是非空路径或网址")
         if path.startswith(("http://", "https://")):
             return bool(webbrowser.open(path))
-        target = str(Path(path).expanduser().resolve())
+        # 0.2.0 安全修复：拒绝路径穿越与 Windows shell 元字符。
+        # 1) 归一化后若出现 ".." 段说明参数试图逃出版本化 app data 目录
+        #    （storage 目录是用户可写面，恶意配置/参数可拼 ../../Windows/... 之类）；
+        # 2) Windows 上 os.startfile 内部走 ShellExecute 命令行构造，
+        #    参数含引号/重定向符时可能被解释执行 ⇒ 用白名单拒绝 shell 元字符；
+        # 3) 非 http/https/file 的 URI scheme（javascript:/data: 等）拒绝，只放行本地路径。
+        # 先剥掉 scheme 再判 scheme：避免 urlsplit 把 Windows 盘符 "C:\..." 误判成
+        # scheme="c" 而误报「不支持的 scheme」。
+        local = path
+        for _scheme in ("http://", "https://", "file://"):
+            if path.startswith(_scheme):
+                local = path[len(_scheme):]
+                break
+        else:
+            local = path  # 无 http/https/file scheme，视为本地路径或待拒 scheme
+        from urllib.parse import urlsplit
+        try:
+            split = urlsplit(path)
+        except ValueError as exc:
+            raise BridgeError("INVALID_PARAMS", f"无法解析路径: {exc}") from exc
+        # 裸 URI（无:// 分隔）才做 scheme 白名单：javascript:/data: 等被拒，
+        # 而 "C:\..."（urlsplit 误判 scheme="c"）与 "file://..." 已在本分支被识别。
+        # "://" in path 判据避免误伤合法 Windows 盘符路径。
+        if "://" in path and split.scheme not in ("http", "https", "file"):
+            raise BridgeError("INVALID_PARAMS", "path 只支持 http/https 网址或本地文件路径")
+        # 裸 scheme（javascript:/data:）单独拒：它们没有 "://" 但 urlsplit 能判出非白名单
+        # scheme，而 Windows 盘符 "c:" 的 scheme="c" 与本地相对路径不在此列。
+        if "://" not in path and split.scheme and split.scheme not in ("http", "https", "file"):
+            # 放行 Windows 盘符：C:\、D:/ 等单字母 scheme 是合法本地路径
+            if len(split.scheme) > 1:
+                raise BridgeError("INVALID_PARAMS", "path 只支持 http/https 网址或本地文件路径")
+        candidate = str(Path(local).expanduser())
+        normalized = Path(os.path.normpath(candidate))
+        if ".." in normalized.parts:
+            raise BridgeError("INVALID_PARAMS", "路径包含目录穿越（..），已拒绝")
         system = platform.system()
+        if system == "Windows":
+            # Windows 路径安全字符白名单：字母数字 / 点 _ - 空格 反斜杠 冒号
+            # （驱动符冒号与分隔符是合法路径字符，必须保留）。
+            suspicious = [c for c in path if c not in r"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_.- :\\"]
+            if suspicious:
+                raise BridgeError("INVALID_PARAMS", "Windows 路径含 shell 元字符，已拒绝")
+            target = str(normalized)
+        else:
+            target = str(normalized.resolve())
         if system == "Darwin":
             return subprocess.call(["open", target]) == 0
         if system == "Windows":

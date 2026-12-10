@@ -25,18 +25,23 @@ def create_entry(
     icon: str | Path | None = None,
     comment: str = "",
     categories: str = "Utility;",
+    identifier: str = "com.fasthtml_desktop",
 ) -> Path:
     """Create a platform-native desktop entry. Returns the path of the created entry.
 
     *command* is a full, already-quoted command line. On Linux/macOS, quote
     arguments with shlex.quote. On Windows, double-quote any path or argument
     containing spaces (see :func:`quote_windows_command`).
+
+    *identifier* namespaces the macOS ``CFBundleIdentifier`` (0.2.0). Pass the
+    app's reverse-domain identifier (e.g. ``com.example``) so two distinct apps
+    with the same display name don't collide in LaunchServices.
     """
     system = platform.system()
     if system == "Linux":
         return _create_linux(name, command, icon=icon, comment=comment, categories=categories)
     elif system == "Darwin":
-        return _create_macos(name, command, icon=icon, comment=comment)
+        return _create_macos(name, command, icon=icon, comment=comment, identifier=identifier)
     elif system == "Windows":
         return _create_windows(name, command, icon=icon, comment=comment)
     else:
@@ -224,8 +229,10 @@ def _create_macos(
     *,
     icon: str | Path | None = None,
     comment: str = "",
+    identifier: str = "com.fasthtml_desktop",
 ) -> Path:
-    bundle_id = "com.fasthtml_desktop." + name.lower().replace(" ", "-")
+    slug = name.lower().replace(" ", "-")
+    bundle_id = f"{identifier}.{slug}"
     app_dir = _macos_apps_dir() / f"{name}.app"
     contents = app_dir / "Contents"
     macos_dir = contents / "MacOS"
