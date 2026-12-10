@@ -16,6 +16,30 @@ from ..bridge import BridgeError
 from ..settings import Settings
 
 
+def _normalize_file_types(file_types: Any) -> tuple[str, ...]:
+    """Normalise the ``file_types`` dialog argument to a tuple of filter strings.
+
+    0.2.19: the old code did ``tuple(file_types or [...])``. A **string**
+    argument — the natural call ``open_file_dialog(file_types="Images (*.png)")`` —
+    is turned by ``tuple()`` into a tuple of its INDIVIDUAL CHARACTERS
+    (21 one-char entries for that string), which pywebview then forwards to the
+    native dialog as the filter list: the dialog is unusable. A str is now
+    wrapped in a 1-tuple; a list/tuple is passed through; None/empty keeps the
+    default filter; anything else raises a diagnosable BridgeError.
+    """
+    if not file_types:
+        return ("All files (*.*)",)
+    if isinstance(file_types, str):
+        return (file_types,)
+    if isinstance(file_types, (list, tuple)):
+        values = tuple(str(v) for v in file_types if v)
+        return values or ("All files (*.*)",)
+    raise BridgeError(
+        "INVALID_PARAMS",
+        "file_types 必须是字符串或字符串列表，例如 'Images (*.png)' 或 ['Images (*.png)', 'Docs (*.pdf)']",
+    )
+
+
 class SystemService:
     def __init__(self, settings: Settings, window: Callable[[], Any]) -> None:
         self.settings = settings
@@ -109,7 +133,7 @@ class SystemService:
             raise BridgeError("INVALID_PARAMS", "dialog 目录包含路径穿越（..），已拒绝")
         result = window.create_file_dialog(
             dialog_type=webview.OPEN_DIALOG, directory=directory,
-            allow_multiple=multiple, file_types=tuple(file_types or ["All files (*.*)"]),
+            allow_multiple=multiple, file_types=_normalize_file_types(file_types),
         )
         if isinstance(result, (str, Path)):
             result = [result]
@@ -125,7 +149,7 @@ class SystemService:
             raise BridgeError("INVALID_PARAMS", "dialog 目录包含路径穿越（..），已拒绝")
         result = self._require_window().create_file_dialog(
             dialog_type=webview.SAVE_DIALOG, directory=directory,
-            save_filename=filename, file_types=tuple(file_types or ["All files (*.*)"]),
+            save_filename=filename, file_types=_normalize_file_types(file_types),
         )
         return str(result[0]) if isinstance(result, (tuple, list)) and result else str(result or "")
 

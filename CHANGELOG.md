@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.19 — 对话框 `file_types` 字符串归一化（0.2.0 字符爆炸缺陷）（2026-12-11）
+
+**缺陷**：`services/system.py` 的 `open_file_dialog` 与 `save_file_dialog` 都用
+`file_types=tuple(file_types or ["All files (*.*)"])`。传**字符串**（最自然的调用
+`open_file_dialog(file_types="Images (*.png;*.jpg)")`）时，`tuple()` 把它炸成
+**逐字符元组**（那个串 = 21 个单字符项），pywebview 再把它当过滤器列表送给原生
+对话框——过滤器列表不可用、对话框行为异常。一个 API 的自然用法直接把参数炸掉，
+属于「形状陷阱」。
+
+**修复**：新增模块级 `_normalize_file_types()`，两个对话框方法都走它：
+- `str` → 包成 1 元组
+- `list`/`tuple` → 原样转元组（顺手丢掉空串/None 项）
+- `None`/空 → 默认 `("All files (*.*)",)`
+- 其它类型（int/dict/set）→ 抛可诊断的 `BridgeError`，而不是把垃圾元组送给原生对话框
+
+**测试**（`tests/test_dialog_file_types.py` 10 条判据，RED→GREEN，变异自证）：
+单元契约 5 条（str 包成 1 元组、list/tuple 原样、None/空默认、空项剔除、坏类型抛错）；
+端到端 5 条（字符串过滤器以**单个条目**到达原生对话框——核心回归判据、save 同样、
+list 原样到达、默认过滤器不变、坏类型不弹对话框）。
+
+全量：`456 passed, 2 skipped`（0.2.18 基线）→ 加 10 条后 `466 passed, 2 skipped`。
+
 ## 0.2.18 — `git_commit` 先校验提交信息再动索引（0.2.0 副效应缺陷）（2026-12-11）
 
 **缺陷**：`mcp_tools/git.py::git_commit` 的顺序是「先 `git add -A`，再
