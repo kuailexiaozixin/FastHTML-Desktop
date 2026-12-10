@@ -12,6 +12,7 @@ import os
 import platform
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -44,6 +45,9 @@ def _as_size(value: Any) -> int:
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 
+# 0.2.27：更新检查对「一次」瞬时网络失败友好——重试一次而非直接判失败。
+_CHECK_RETRY_DELAY_S = 1.0
+
 
 class ApplicationUpdater:
     def __init__(self, settings: Settings, progress: Optional[ProgressCallback] = None) -> None:
@@ -57,7 +61,14 @@ class ApplicationUpdater:
             return {"code": 1, "msg": "应用更新已关闭"}
         if not self.settings.application_update.release_url:
             return {"code": -1, "msg": "未配置 applicationUpdate.releaseUrl"}
+        # 0.2.27：transport 层抖动重试一次。0.2.26 及之前 check() 只打一次，
+        # 一次瞬时网络失败就让整个更新检查失败，用户必须手动重试——Electron 的
+        # autoUpdater 会对瞬时失败重试。schema/畸形响应（retryable=False）
+        # 不重试：再试也一样。
         release = self._get_release()
+        if not release["status"] and release.get("retryable"):
+            time.sleep(_CHECK_RETRY_DELAY_S)
+            release = self._get_release()
         if not release["status"]:
             # 0.2.16：`_get_release` 现在对「响应畸形」与「连接失败」给出各自的
             # 明确 msg；这里不再一律说「连接更新服务器失败」（旧文案把畸形响应
@@ -142,7 +153,8 @@ class ApplicationUpdater:
             _release_url = str(self.settings.application_update.release_url)
             _parts = _urlsplit(_release_url)
             if _parts.scheme not in ("http", "https"):
-                return {"status": False, "msg": "releaseUrl 必须是 http/https 绝对地址"}
+                return {"status": False, "msg": "releaseUrl 必须是 http/https 绝对地址",
+                        "retryable": False}
             response = httpx.get(
                 _release_url,
                 follow_redirects=True,
@@ -157,7 +169,8 @@ class ApplicationUpdater:
             # 「网络失败」。现在用 .get() 链，缺版本字段时返回明确诊断。
             version = payload.get("tag_name") or payload.get("name") or ""
             if not version:
-                return {"status": False, "msg": "更新服务器响应缺少版本字段（tag_name/name）"}
+                return {"status": False, "msg": "更新服务器响应缺少版本字段（tag_name/name）",
+                        "retryable": False}
             return {
                 "status": True,
                 "version": version,
@@ -166,7 +179,10 @@ class ApplicationUpdater:
                 "body": payload.get("body") or "",
             }
         except Exception as exc:
-            return {"status": False, "msg": str(exc)}
+            # 0.2.27：transport 层失败标记 retryable=True，让 check() 重试一次。
+            # scheme 白名单拒绝与响应畸形都是「再试也一样」的确定性失败，
+            # 已在上面各带 retryable=False。
+            return {"status": False, "msg": str(exc), "retryable": True}
 
     @staticmethod
     def compare_versions(current: str, available: str) -> bool:

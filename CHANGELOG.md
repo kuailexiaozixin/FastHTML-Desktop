@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.27 — 更新检查对瞬时网络失败重试一次（对标 Electron autoUpdater）（2026-12-11）
+
+**缺口**：`ApplicationUpdater.check()` 只发**一次**请求。一次瞬时网络失败就让整个
+更新检查失败、用户必须手动重试——而 Electron 的 autoUpdater 会对瞬时失败重试
+（`_download` 本来就有 3 次重试，检查路径反而是零）。
+
+**修复**（`update/application_update.py`）：`_get_release` 现在区分失败性质——
+transport 层异常标记 `retryable=True`，scheme 白名单拒绝与响应畸形标记
+`retryable=False`。`check()` 仅对 `retryable` 失败重试一次（间隔
+`_CHECK_RETRY_DELAY_S = 1.0s`）；确定性失败不重试（再试也一样，不该拖延报错）。
+
+**测试**（`tests/test_update_check_retry.py` 5 条判据，RED→GREEN，变异自证）：
+瞬时失败一次后成功 → 成功且**恰好 1 次重试**；两次都失败 → 干净失败且**恰好 2 次尝试**
+（无无限重试）；scheme 不支持 → **0 次请求**（确定性不重试）；响应畸形 → 1 次不重试；
+健康检查 → 恰好 1 次请求（无 gratuitous 翻倍）。
+
+全量：`512 passed, 2 skipped`（0.2.26 基线）→ 加 5 条后 `517 passed, 2 skipped`。
+
 ## 0.2.26 — `start_background` 直接报告服务线程自身失败（端口占用不再误报）（2026-12-11）
 
 **缺陷**：`server.py::start_background` 轮询 health URL `deadline_ticks` 次后抛
