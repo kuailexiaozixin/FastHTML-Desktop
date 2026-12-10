@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.2.17 — `open_path` 正确解码 `file://` URI（0.2.0 加固引入的回归修复）（2026-12-11）
+
+**这是 0.2.0 自己的加固引入的回归**（本轮自查发现并修复）：
+
+0.2.0 的 shell 元字符白名单把 `file://` scheme 用「裸剥前缀」处理——
+`local = path[len("file://"):]`。对**规范**的 Windows 文件 URI
+`file:///C:/Temp/x`，剥完得到 `/C:/Temp/x`，`Path()` 在 Windows 上归一化为
+`\C:\Temp\x`——一个既非绝对也非相对的**坏路径**，`os.startfile` 一定抛
+「系统找不到指定的路径」。三斜线形式恰恰是 Windows 绝对路径的**正确** URI
+写法，所以这不是边缘情况而是主路径不可用。
+
+**连带缺陷**：Windows 元字符白名单当时扫的是**原始入参** `path`。一个正确百分号
+编码的 URI（`file:///C:/Program%20Files/x`）含 `%` 而 `%` 不在白名单里 ⇒ 合法
+路径被误拒。
+
+**修复**（`src/fasthtml_desktop/services/system.py` `open_path`）：
+- `file://` URI 改用 `urlsplit().path` → `unquote` → `url2pathname` 还原本机路径
+  （Windows 去掉前导 `/` 保留盘符，POSIX 原样）。已探针逐例核实：
+  `file:///C:/Temp/x → C:\Temp\x`、`file:///C:/Program%20Files/a b.exe →
+  C:\Program Files\a b.exe`。
+- 白名单改扫**最终本机路径** `candidate`（真正交给 `os.startfile` 的东西），
+  URI 编码的 `%` 不再误伤。
+- 0.2.0 的三道防线原样保留：穿越归一化拒绝、Windows 元字符白名单、
+  非 http/https/file scheme 拒绝。
+
+**测试**（`tests/test_open_path_file_uri.py` 8 条判据，RED→GREEN，变异自证）：
+- `file:///C:/Temp/x` → `C:\Temp\x`（核心回归判据，0.2.17 前必红）
+- `%20`/`%20b` 编码空格正确解码且不被白名单误拒
+- 纯 `C:\Temp\x` 路径逐字节不变（回归）
+- 纯路径含 shell 元字符仍拒（回归）
+- 绝对 URI 的 `..` 折叠在盘内（不逃逸、无 `..` 残留）
+- `javascript:` 仍拒（回归）
+- POSIX 上 `file:///tmp/a` → `/tmp/a`（回归；改用 `Path.as_uri()` 构造规范 URI）
+
+同时修正 0.2.0 测试 `test_open_path_file_url_still_allows`：原用例手拼
+`f"file://{windows_path}"` 是**畸形 URI**（反斜杠），只在旧裸剥下碰巧通过；已改用
+`Path.as_uri()` 的规范形式。
+
+全量：`443 passed, 2 skipped`（0.2.16 基线）→ 加 8 条后 `451 passed, 2 skipped`。
+
 ## 0.2.16 — 更新检查诊断区分本地/服务端坏版本 + 畸形响应不再误报网络失败（2026-12-11）
 
 **缺陷 1：坏版本始终被误报成「服务端格式不正确」**（`check()`）

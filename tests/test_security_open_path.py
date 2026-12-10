@@ -86,7 +86,12 @@ def test_open_path_http_still_allows(settings, monkeypatch):
 
 
 def test_open_path_file_url_still_allows(settings, tmp_path, monkeypatch):
-    """A well-formed file:// path to an existing file still opens (no over-block)."""
+    """A well-formed file:// URI to an existing file still opens (no over-block).
+
+    Uses Path.as_uri() — the canonical URI form. The 0.2.0-era hand-built
+    `f"file://{windows_path}"` is malformed (backslashes) and only worked by
+    accident under the old bare prefix strip; see tests/test_open_path_file_uri.py.
+    """
     import fasthtml_desktop.services.system as sysmod
     monkeypatch.setattr(sysmod, "platform", _FakePlatform("Linux"))
     target = tmp_path / "ok.txt"
@@ -96,7 +101,7 @@ def test_open_path_file_url_still_allows(settings, tmp_path, monkeypatch):
         fake["cmd"] = cmd
         return 0
     monkeypatch.setattr(sysmod.subprocess, "call", _fake_call)
-    assert _system(settings).open_path(f"file://{target}") is True
+    assert _system(settings).open_path(target.as_uri()) is True
     assert fake["cmd"] == ["xdg-open", str(target)]
 
 

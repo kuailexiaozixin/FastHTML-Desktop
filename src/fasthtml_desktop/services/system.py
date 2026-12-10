@@ -47,13 +47,8 @@ class SystemService:
         # 先剥掉 scheme 再判 scheme：避免 urlsplit 把 Windows 盘符 "C:\..." 误判成
         # scheme="c" 而误报「不支持的 scheme」。
         local = path
-        for _scheme in ("http://", "https://", "file://"):
-            if path.startswith(_scheme):
-                local = path[len(_scheme):]
-                break
-        else:
-            local = path  # 无 http/https/file scheme，视为本地路径或待拒 scheme
-        from urllib.parse import urlsplit
+        from urllib.parse import urlsplit, unquote
+        from urllib.request import url2pathname
         try:
             split = urlsplit(path)
         except ValueError as exc:
@@ -69,6 +64,14 @@ class SystemService:
             # 放行 Windows 盘符：C:\、D:/ 等单字母 scheme 是合法本地路径
             if len(split.scheme) > 1:
                 raise BridgeError("INVALID_PARAMS", "path 只支持 http/https 网址或本地文件路径")
+        # 0.2.17：file:// URI 必须用 urlsplit().path + unquote + url2pathname 还原。
+        # 0.2.0 的裸剥前缀（path[len("file://"):]）把规范的
+        # `file:///C:/Temp/x` 变成 `/C:/Temp/x`，在 Windows 上被 Path() 归一化为
+        # `\C:\Temp\x`——一个既非绝对也非相对的坏路径，os.startfile 一定失败
+        # （"系统找不到指定的路径"）。url2pathname 负责把 URI 的 path 段正确地
+        # 折回当前平台的本机路径（Windows 去掉前导"/"、POSIX 原样）。
+        if path.startswith("file://"):
+            local = url2pathname(unquote(split.path))
         candidate = str(Path(local).expanduser())
         normalized = Path(os.path.normpath(candidate))
         if ".." in normalized.parts:
@@ -77,7 +80,11 @@ class SystemService:
         if system == "Windows":
             # Windows 路径安全字符白名单：字母数字 / 点 _ - 空格 反斜杠 冒号
             # （驱动符冒号与分隔符是合法路径字符，必须保留）。
-            suspicious = [c for c in path if c not in r"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_.- :\\"]
+            # 0.2.17：白名单必须检查**最终本机路径**（candidate），而不是原始入参
+            # path——file:// URI 的百分号编码（%20 等）不是元字符，还原出的本机
+            # 路径才是真正交给 os.startfile 的东西。拿 path 判会把合法的
+            # `file:///C:/Program%20Files/x` 因一个 % 误拒。
+            suspicious = [c for c in candidate if c not in r"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_.- :\\"]
             if suspicious:
                 raise BridgeError("INVALID_PARAMS", "Windows 路径含 shell 元字符，已拒绝")
             target = str(normalized)
