@@ -30,6 +30,91 @@ class SettingsError(ValueError):
     """Raised when forge.toml is absent or invalid."""
 
 
+# ---------------------------------------------------------------------------
+# forge.toml 的已知键登记表（0.2.31 未知键校验的唯一事实来源）
+# ---------------------------------------------------------------------------
+# 之前 Settings.load 只挑已知键读、其余一律静默忽略——一个拼错的表名/键名
+# （[stoarge] / stoargeFilenme）会让配置**静默失效**：存储写进默认文件名而不是
+# 用户指定的那个，数据落到错误位置且毫无提示。Electron 生态的配置加载器对未知键
+# 一律报错/警告，0.2.31 对齐这个口径。
+#
+# 键名清单由脚本从本文件所有 `.get("<key>", <default>)` 调用点逐一枚举得出，
+# 与实现严格同步；新增配置项时必须同步更新此表（test_settings_unknown_keys.py
+# 的 C11/C12 会锁住「表内键都在源码里真实读取」）。
+_KNOWN_TABLES: dict[str, frozenset[str]] = {
+    "project": frozenset({
+        "name", "slug", "version", "identifier", "developer", "format",
+        "description", "website", "windowsAppId",
+    }),
+    "window": frozenset({
+        "widthRatio", "heightRatio", "minWidthRatio", "minHeightRatio",
+        "backgroundColor", "resizable", "fullscreen", "alwaysOnTop",
+        "confirmClose", "softwareRendering",
+    }),
+    "development": frozenset({"port"}),
+    "storage": frozenset({"filename"}),
+    "application": frozenset({"singleInstance"}),
+    "applicationUpdate": frozenset({"enabled", "releaseUrl"}),
+    "compatibility": frozenset({"pythonApi", "javascriptApi", "dataSchema"}),
+    "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
+    "python": frozenset({"modules"}),
+    "paths": frozenset({"frontend", "resources", "assets"}),
+}
+
+
+def _nearest_known(key: str, known: frozenset[str]) -> str:
+    """Closest known key by edit distance (a 3-line Levenshtein; keys are short)."""
+    if key in known:
+        return key
+    best, best_cost = "", 1 << 30
+    for candidate in known:
+        previous = list(range(len(key) + 1))
+        for i, ch in enumerate(candidate, start=1):
+            current = [i]
+            for j, prev_ch in enumerate(key, start=1):
+                current.append(min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (ch != prev_ch),
+                ))
+            previous = current
+        if previous[-1] < best_cost:
+            best, best_cost = candidate, previous[-1]
+    return best if best_cost <= max(2, len(key) // 2) else ""
+
+
+def _reject_unknown_keys(raw: Mapping[str, Any]) -> None:
+    """Raise SettingsError naming every unknown table/key in forge.toml.
+
+    0.2.31: a silent config typo is worse than a loud one, because it makes the
+    app *look* configured while writing to the default location. The error
+    names each offender and, when there is a close known key, suggests it.
+    """
+    problems: list[str] = []
+    for table_name, value in raw.items():
+        known_table = _KNOWN_TABLES.get(table_name)
+        if known_table is None:
+            hint = _nearest_known(table_name, frozenset(_KNOWN_TABLES))
+            problems.append(
+                f"未知配置表 [{table_name}]" + (f"（是否想写 [{hint}]？）" if hint else "")
+            )
+            continue
+        if not isinstance(value, Mapping):
+            # 已知表名但值不是表（例如写成 `project = 1`）交给 _table() 报形状错。
+            continue
+        for key in value:
+            if key not in known_table:
+                hint = _nearest_known(str(key), known_table)
+                problems.append(
+                    f"未知配置项 [{table_name}].{key}"
+                    + (f"（是否想写 {hint}？）" if hint else "")
+                )
+    if problems:
+        raise SettingsError(
+            "forge.toml 含未知配置项（拼写错误？）：" + "；".join(problems)
+        )
+
+
 _WINDOWS_RESERVED_NAMES = {
     "CON", "PRN", "AUX", "NUL",
     *(f"COM{n}" for n in range(1, 10)),
@@ -142,6 +227,12 @@ class Settings:
                 raw = tomllib.load(stream)
         except Exception as exc:
             raise SettingsError(f"无法读取 {config_path.name}: {exc}") from exc
+
+        # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
+        # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
+        # 落回默认 storage.json，用户的数据去了错的地方且毫无提示）。
+        # 必须在任何 _table() 之前，才能报出「表名本身拼错」这种最致命的情况。
+        _reject_unknown_keys(raw)
 
         project = _table(raw, "project")
         required = ("name", "slug", "version", "identifier", "developer", "format")
