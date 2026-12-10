@@ -128,12 +128,19 @@ class ApplicationUpdater:
         if self.sha256_from_digest(digest) is None:
             return {"code": -2, "msg": "安装包缺少有效的 SHA-256，已拒绝下载"}
         path = self.settings.download_dir / name
+        # 0.2.29：取消是终态，不是失败。旧循环把「取消更新」当成一次失败——
+        # result["msg"] != "连接超时" 且 status=False ⇒ 直接返回
+        # 「下载程序包失败: 取消更新」。用户主动取消却收到「下载失败」，
+        # 而 cancel() 的语义（0.2.1 起）本就是「取消即停」。现在取消结果
+        # 立即跳出循环并原样返回。
         for _ in range(3):
             if self._cancelled.is_set():
                 return {"code": -2, "msg": "取消更新"}
             result = self._download(
                 asset["browser_download_url"], path, _as_size(asset.get("size")), digest
             )
+            if result["msg"] == "取消更新":
+                return {"code": -2, "msg": "取消更新"}
             if result["msg"] != "连接超时":
                 if result["status"]:
                     return {"code": 0, "msg": "下载程序包成功", "downloadPath": str(path)}
