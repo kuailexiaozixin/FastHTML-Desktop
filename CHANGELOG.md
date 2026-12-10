@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.30 — `_on_shown` 存储初始化失败不再杀死窗口（GUI 事件回调未捕获异常）（2026-12-11）
+
+**缺陷**：`application.py::_on_shown` 直接 `self.storage.initialize()`，无任何错误处理。
+这个回调运行在 **pywebview 的事件分发里**，而 `initialize()` 会碰文件系统
+（mkdir + 原子写）——只读 profile、磁盘满、权限拒绝都会把异常抛进 **GUI 事件循环**，
+在部分后端上会**静默终止用户正在看的窗口**。
+
+**修复**：捕获异常、记一条可见日志、让窗口继续运行——`storage.get/set` 会各自
+报自己的 per-call 错误，应用不至于整个死掉。
+
+**测试**（`tests/test_on_shown_storage_failure.py` 3 条判据，RED→GREEN，变异自证）：
+存储 `initialize()` 抛 `OSError` 时 `_on_shown` **不抛**且记 ERROR 日志（核心判据）；
+健康路径照常调用 initialize（回归）；pywebview 传的位置参数被 `*_args` 吞掉（回归）。
+
+全量：`534 passed, 2 skipped`（0.2.29 基线）→ 加 3 条后 `537 passed, 2 skipped`。
+
 ## 0.2.29 — 取消下载不再被当成「下载失败」（重试循环语义缺陷）（2026-12-11）
 
 **缺陷**：`_download_release` 的重试循环把**取消**当成一次失败。用户中途按取消时

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import threading
@@ -22,6 +23,8 @@ from .settings import Settings
 from .storage import JsonStorage
 from .desktop import runtime_bridge
 from .update import ApplicationUpdater
+
+LOGGER = logging.getLogger(__name__)
 
 
 def build_window_kwargs(
@@ -184,4 +187,17 @@ class Application:
         return build_mcp_server(self.settings, self.bridge.methods, role=role)
 
     def _on_shown(self, *_args: Any) -> None:
-        self.storage.initialize()
+        """First-paint hook: initialise on-disk storage.
+
+        0.2.30: never let storage initialisation kill the window. This callback
+        runs inside pywebview's event dispatch, and initialize() touches the
+        filesystem (mkdir + write), so a read-only profile, a full disk or a
+        permission error would raise INTO the GUI event loop — which on some
+        backends silently terminates the window the user is looking at. The
+        app can still run: storage.get/set report their own per-call error.
+        The failure is logged once, visibly.
+        """
+        try:
+            self.storage.initialize()
+        except Exception:
+            LOGGER.exception("FastHTML-Desktop 存储初始化失败（窗口仍会继续运行）")
