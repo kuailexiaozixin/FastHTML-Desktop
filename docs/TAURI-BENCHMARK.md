@@ -42,13 +42,38 @@
 | G14 | SDUI provider 重复注册静默覆盖 | 显式注册表 | **关闭** | 0.2.32 | 入参校验 + 重名拒绝；`test_sdui_provider_registry.py` 15 判据 |
 | G15 | 核心方法签名绑定失败诊断不可操作 | 可操作的错误 | **关闭** | 0.2.34 | 类构造需参数时给 actionable 报错；`test_register_api_diagnostics.py` 6 判据 |
 | G16 | 存储初始化失败杀死 GUI 事件回调 | 失败不崩窗口 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` 3 判据 |
+| G17 | 窗口几何重启即丢（Tauri 有 window-state 插件） | `window-state` 持久化 | **关闭** | 0.2.42 | `_save/_restore_window_state` + 屏幕钳制 + 坏 payload 回落；`test_window_state_persistence.py` 23 判据 |
+| G18 | `Settings.app_data_dir` 在 Windows 无视 `XDG_DATA_HOME`（测试隔离被破坏） | 存储位置可重定位 | **关闭** | 0.2.42 | 所有平台先认 `XDG_DATA_HOME`（与 `download_dir` 同口径）；由 G17 测试串扰暴露 |
 
-**当前统计**：`gap_open = 0`，`gap_closed = 16`。
+**当前统计**：`gap_open = 0`，`gap_closed = 18`。
 
 > 说明：上表是**已收口**的能力/安全/工程差距。Tauri 仍在能力面上领先的项见 §5
 > 「已知定位差异」，那些是**生态位决策**而非缺陷，需产品决策后另行立项。
 
 ## 3. 本轮对标记录
+
+### 0.2.42（2026-12-11）— 关闭 G17 + G18：窗口几何持久化（Tauri window-state）
+
+**对标发现**：Tauri 的 `window-state` 插件把用户调整的窗口大小/位置存下、重启
+恢复，并钳到当前屏幕。本框架几何每轮都从 `settings.window.*_ratio` 推导——用户
+拖大的窗口关掉重开就回默认尺寸。
+
+**本轮改动**（`src/fasthtml_desktop/application.py`）：
+- `WINDOW_STATE_KEY = "__forge_window_state"`，存进既有 `JsonStorage`（原子写、
+  与 app 数据目录同生命周期）；
+- `closing` 事件存几何（`closed` 之后后端可能已不报几何）；`_restore_window_state`
+  在 ratio 默认值之上叠加存档：尺寸钳到屏幕、**完全**出屏的坐标丢弃、局部出屏
+  保留（标题栏可达）、`maximized` 覆盖 `fullscreen`；
+- 损坏/越界 payload **回落默认**（绝不打开 0×0 窗口）；两条路径都不抛
+  （closing 必须永远成功、`window=None` / 几何读不到 / 存储只读全兜住）。
+
+**顺带发现并修复**（G18，真实缺陷，由测试串扰暴露）：`Settings.app_data_dir`
+在 Windows 只读 `APPDATA`，无视 `XDG_DATA_HOME`——前一个测试存下的窗口状态会
+串进后一个测试的「无存档」前提（实测 1024×768 串进 1280×720 断言）。改为
+所有平台先认 `XDG_DATA_HOME`（与 `download_dir` 同口径，也是可重定位安装该用的变量）。
+
+**判据**：`tests/test_window_state_persistence.py` 23 条。
+**差距变化**：`gap_closed 16 → 18`（G17、G18）。
 
 ### 0.2.41（2026-12-11）— 关闭 G01：IPC 能力门控
 
@@ -64,10 +89,7 @@ FastHTML-Desktop 的 18 个核心 API（`system.*`/`window.*`/`storage.*`/
   `@api_method`（锁定姿态）；
 - 构造期校验未知组名（fail fast），拒绝把单个字符串当一组迭代。
 
-**判据**：`tests/test_core_api_capability.py` 11 条——四组默认全注册、
-只注册指定组、`[]` 全关、被门控方法返回 `METHOD_NOT_FOUND`、
-放行组功能正常、未知组构造期拒绝、字符串入参拒绝、**业务 API 不受门控影响**。
-
+**判据**：`tests/test_core_api_capability.py` 11 条。
 **差距变化**：`gap_open 1 → 0`。
 
 ### 0.2.40（2026-12-11）— 关闭 G08：进度节流
@@ -77,10 +99,11 @@ FastHTML-Desktop 的 18 个核心 API（`system.*`/`window.*`/`storage.*`/
 
 1. **CSP 注入**：Tauri 默认对加载页面施加内容安全策略；本框架的 FastHTML 页面
    尚无 CSP 头。对标项：`server.py` 加可配置 CSP。
-2. **能力文件化**：把 `core_api` 从构造参数提升为 `forge.toml` 的
-   `[capabilities]` 表（与 G05 的未知键校验串联）。
-3. **窗口状态持久化**：Tauri 的 `window-state` 插件；退出时记住几何、重启恢复。
-4. **系统托盘**：Tauri 的 `tray-icon`；本框架最小形态（托盘图标 + 退出项）。
+2. **能力文件化**：把 0.2.41 的 `core_api` 参数提升为 `forge.toml` 的
+   `[capabilities]` 表（与 G05 的未知键校验串联，拼错即拒绝）。
+3. **系统托盘**：Tauri 的 `tray-icon`；本框架最小形态（托盘图标 + 退出项）。
+
+（~~4. 窗口状态持久化~~ —— 0.2.42 已收口为 G17/G18。）
 
 ## 5. 已知定位差异（不是缺陷，需产品决策）
 

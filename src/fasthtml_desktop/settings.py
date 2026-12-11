@@ -339,6 +339,17 @@ class Settings:
 
     @property
     def app_data_dir(self) -> Path:
+        # 0.2.42: Windows used to read APPDATA only. Under pytest a test that
+        # sets XDG_DATA_HOME to a tmp dir expected that to isolate the store,
+        # but on Windows APPDATA still won — so the store leaked into
+        # %APPDATA%\<app_id>, and a prior test's saved window state polluted
+        # the next test's "no saved state" premise (test_window_state_*).
+        # Honour XDG_DATA_HOME first on ALL platforms: that's the variable a
+        # test (or a relocatable install) would set, and it's already how
+        # download_dir is derived — making the two agree.
+        xdg = os.environ.get("XDG_DATA_HOME")
+        if xdg:
+            return Path(xdg) / self.app_id
         system = platform.system()
         if system == "Darwin":
             root = Path.home() / "Library" / "Application Support"

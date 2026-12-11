@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.42 — 窗口几何持久化（Tauri window-state 对齐，关闭 G17）+ 存储隔离修复（2026-12-11）
+
+**对标缺口（G17）**：几何每轮都从 `settings.window.*_ratio` 推导，用户调整过的
+窗口大小/位置**重启即丢**。Tauri 的 `window-state` 插件会存 `{width,height,x,y,
+maximized}`，关窗时写、开窗时读，并**钳到当前屏幕**（拔了显示器/降分辨率后不能
+开成用户看不见的窗口）。
+
+**改动**（`src/fasthtml_desktop/application.py`）：
+- `_save_window_state()` 挂到 `closing` 事件（`closed` 之后后端可能已不报几何）；
+- `_restore_window_state()` 覆盖在 ratio 默认值之上：尺寸钳到屏幕、**完全**出屏的
+  坐标丢弃（局部出屏保留——标题栏可达即可）、`maximized` 与 `fullscreen` 冲突时
+  取 maximized；
+- 损坏/越界/形状错误的 payload **回落默认**，绝不打开 0×0 窗口；
+- 两条路径都不抛：closing 必须永远成功，`window=None` / 几何读不到 / 存储只读全兜住。
+
+**顺带修复（测试暴露的真实缺陷）**：`Settings.app_data_dir` 在 Windows 上只读
+`APPDATA`，无视测试设的 `XDG_DATA_HOME`——所以前一个测试存下的窗口状态会**污染**
+后一个测试「无存档」的前提（实测 1024×768 串进 1280×720 断言）。现在所有平台
+都先认 `XDG_DATA_HOME`（与 `download_dir` 口径一致），测试隔离恢复。
+
+**测试**（`tests/test_window_state_persistence.py` 23 条判据，RED→GREEN，变异自证）：
+存档几何恢复、无存档保持默认、出屏坐标丢弃、局部出屏保留、10 种坏 payload 各回落
+默认、maximized 覆盖 fullscreen、save 永抛、round-trip、能力门控不阻内部 Python
+存取（只挡 RPC 面，0.2.41 契约不变）。
+
+全量：`639 passed, 2 skipped`（0.2.41 基线）→ 加 23 条后 `662 passed, 2 skipped`。
+
 ## 0.2.41 — 核心 API 能力门控（对标 Tauri Capability，关闭 G01）（2026-12-11）
 
 **对标发现**：Tauri 2.0 的每个 IPC 命令都必须在 capability 文件里显式授予；

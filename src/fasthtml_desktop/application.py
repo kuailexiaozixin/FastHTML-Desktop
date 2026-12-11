@@ -79,6 +79,17 @@ def build_window_kwargs(
 # unchanged. Passing ``core_api=["storage"]`` registers ONLY that group.
 CORE_API_GROUPS: tuple[str, ...] = ("system", "window", "storage", "applicationUpdate")
 
+# 0.2.42: key under which the window geometry is persisted (Tauri window-state).
+# Kept in the same JsonStorage the app already has, so it travels with the app
+# data directory and is covered by the existing atomic-write guarantees.
+WINDOW_STATE_KEY = "__forge_window_state"
+
+# Guard rails for a restored state. A value outside these bounds means the
+# payload is corrupt or comes from a different machine — fall back to defaults
+# instead of opening a zero-size or absurd window.
+_WINDOW_MIN_SIDE = 120
+_WINDOW_MAX_SIDE = 16384
+
 
 class Application:
     def __init__(
@@ -199,6 +210,9 @@ class Application:
             window_kw["on_top"] = self.settings.window.always_on_top
             window_kw["confirm_close"] = self.settings.window.confirm_close
             window_kw["background_color"] = self.settings.window.background_color
+            # 0.2.42: restore the user's last geometry over the ratio defaults,
+            # clamped to the current screen (Tauri window-state parity).
+            self._restore_window_state(screen, window_kw)
             self.window = webview.create_window(
                 title=self.settings.project.name,
                 url=f"http://127.0.0.1:{self._port}",
@@ -207,6 +221,12 @@ class Application:
             )
             self.bridge.set_window(self.window)
             self.window.events.shown += self._on_shown
+            # 0.2.42: save the geometry as the user leaves it. `closing` is the
+            # right hook: the window is still readable there; after `closed` the
+            # backend may no longer report geometry.
+            _closing = getattr(self.window.events, "closing", None)
+            if _closing is not None:
+                _closing += self._save_window_state
             # Host-side build-change reload (wesktop runtime_bridge)
             runtime_bridge.install_focus_poll(
                 self.window, f"http://127.0.0.1:{self._port}/__forge/version"
@@ -239,3 +259,94 @@ class Application:
             self.storage.initialize()
         except Exception:
             LOGGER.exception("FastHTML-Desktop 存储初始化失败（窗口仍会继续运行）")
+
+    # --- window state (0.2.42, Tauri window-state parity) --------------------
+
+    def _read_window_state(self) -> dict[str, Any] | None:
+        """Read the persisted geometry, or None when absent/unusable.
+
+        0.2.42: geometry used to be derived from settings.window.*_ratio on every
+        launch, so a user's resized window was forgotten on restart. This mirrors
+        Tauri's window-state plugin: persist on close, restore on open, and never
+        restore a nonsense value (corrupt payload / different machine).
+        """
+        try:
+            raw = self.storage.get(WINDOW_STATE_KEY)
+        except Exception:
+            return None                     # unreadable store: defaults are fine
+        if not isinstance(raw, dict):
+            return None
+        out: dict[str, Any] = {}
+        for field in ("width", "height"):
+            value = raw.get(field)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            if not (_WINDOW_MIN_SIDE <= value <= _WINDOW_MAX_SIDE):
+                return None
+            out[field] = value
+        for field in ("x", "y"):
+            value = raw.get(field)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            out[field] = value
+        out["maximized"] = bool(raw.get("maximized", False))
+        return out
+
+    def _restore_window_state(self, screen: Any, window_kw: dict[str, Any]) -> None:
+        """Overlay a saved geometry onto *window_kw*, clamped to *screen*.
+
+        A saved position that lands (partly) off-screen — a monitor was
+        unplugged, or the resolution shrank — is discarded rather than opening
+        the window somewhere the user cannot see. This is what Tauri does too.
+        """
+        state = self._read_window_state()
+        if not state:
+            return
+        try:
+            screen_w = int(getattr(screen, "width"))
+            screen_h = int(getattr(screen, "height"))
+        except (TypeError, ValueError):
+            return
+        if screen_w <= 0 or screen_h <= 0:
+            return
+        width = min(state["width"], max(_WINDOW_MIN_SIDE, screen_w))
+        height = min(state["height"], max(_WINDOW_MIN_SIDE, screen_h))
+        window_kw["width"] = width
+        window_kw["height"] = height
+        if "x" in state and "y" in state:
+            # Keep the window REACHABLE: its left/top corner must sit inside the
+            # screen (allowing a little negative for the off-screen taskbar),
+            # and at least _WINDOW_MIN_SIDE of it must remain visible. The body
+            # MAY cross the right/bottom edge — Tauri keeps such states; only a
+            # fully invisible position is discarded.
+            if 0 <= state["x"] <= max(screen_w - _WINDOW_MIN_SIDE, 0) \
+                    and 0 <= state["y"] <= max(screen_h - _WINDOW_MIN_SIDE, 0):
+                window_kw["x"] = state["x"]
+                window_kw["y"] = state["y"]
+        if state["maximized"]:
+            window_kw["maximized"] = True
+            window_kw["fullscreen"] = False   # maximized and fullscreen conflict
+
+    def _save_window_state(self, *_args: Any) -> None:
+        """Persist the live geometry. Never raises: closing must always succeed.
+
+        0.2.41's core_api gate means storage.set may not even be registerable;
+        the try/except also covers a read-only store and a backend that refuses
+        to report geometry.
+        """
+        window = self.window
+        if window is None:
+            return
+        try:
+            state = {
+                "width": int(window.width),
+                "height": int(window.height),
+                "x": int(window.x),
+                "y": int(window.y),
+                "maximized": bool(getattr(window, "maximized", False)),
+            }
+            self.storage.set(WINDOW_STATE_KEY, state)
+        except Exception:
+            LOGGER.debug("FastHTML-Desktop 窗口状态保存失败", exc_info=True)
