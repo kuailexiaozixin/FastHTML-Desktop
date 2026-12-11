@@ -231,7 +231,8 @@ class PackagingSettings:
     ``linux_format`` selects the Linux output:
     - ``"deb"`` (the default) — the pre-0.2.55 behaviour, unchanged for every app;
     - ``"appimage"`` — the portable format Tauri also emits; needs no root and no
-      dpkg toolchain, so Arch/Fedora users and Debian-less CI can still package.
+      dpkg toolchain, so Arch/Fedora users and Debian-less CI can still package;
+    - ``"rpm"`` (0.2.56) — Fedora/RHEL's native package format.
     Anything else is unknown and rejected at load time (0.2.31's discipline: a
     typo must not silently fall back to a format the user did not ask for).
     """
@@ -309,9 +310,9 @@ class Settings:
                         f"[packaging] linuxFormat 必须是字符串，得到 {value!r}"
                     )
                 cleaned = value.strip().lower()
-                if cleaned not in ("deb", "appimage"):
+                if cleaned not in ("deb", "appimage", "rpm"):
                     raise SettingsError(
-                        f"[packaging] linuxFormat 只能是 deb 或 appimage，得到 {value!r}"
+                        f"[packaging] linuxFormat 只能是 deb、appimage 或 rpm，得到 {value!r}"
                     )
                 linux_format = cleaned
 

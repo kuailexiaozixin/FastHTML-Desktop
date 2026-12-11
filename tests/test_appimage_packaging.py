@@ -107,10 +107,18 @@ def test_format_is_case_insensitive(tmp_path, monkeypatch):
     assert installer._linux_format(s) == "appimage"
 
 
-@pytest.mark.parametrize("bad", ["rpm", "exe", "APP"])
+@pytest.mark.parametrize("bad", ["exe", "APP", "rpm5", "appimg"])
 def test_unknown_format_rejected(tmp_path, monkeypatch, bad):
+    # NOTE: "rpm" is no longer in this list — 0.2.56 made it a valid format.
     with pytest.raises(SettingsError, match="linuxFormat"):
         _settings(tmp_path, monkeypatch, fmt=bad)
+
+
+def test_rpm_is_now_a_valid_format(tmp_path, monkeypatch):
+    """0.2.56 added rpm; the format accept-list must include it."""
+    s = _settings(tmp_path, monkeypatch, fmt="rpm")
+    assert installer._linux_format(s) == "rpm"
+    assert installer.installer_path(tmp_path, s, "Linux").name.endswith(".rpm")
 
 
 def test_empty_format_string_rejected(tmp_path, monkeypatch):

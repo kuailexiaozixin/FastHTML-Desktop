@@ -2,6 +2,41 @@
 
 # Changelog
 
+## 0.2.56 — rpm 打包（Linux 打包器支持面收尾：deb/AppImage/rpm 三格式齐全）（2026-12-11）
+
+**生态位差异对标（§5 的打包器支持面收尾）**：Tauri 的 Linux target 可打
+deb / rpm / AppImage；本框架 0.2.55 补了 AppImage，但 **Fedora/RHEL 用户
+的原生包管理器仍然没有对应的 rpm 产物**——他们只能装 AppImage（不 integration）
+或自己写 spec。本轮补上最后一块。
+
+**改动**：
+- `settings.py`：`[packaging] linuxFormat` 的合法值由 `{deb, appimage}`
+  扩展为 `{deb, appimage, rpm}`（`PackagingSettings` 文档同步）；未知值
+  仍构造期拒（0.2.31 纪律不放松）；
+- `pkg/installer.py`：
+  - `_linux_format()` 返回 `rpm` 时 `installer_path` 后缀为 `.rpm`；
+  - `create_installer` 按格式分派到 `_rpm()`；
+  - `_rpm()` 复用 `_linux` 的暂存纪律：`build/cache/rpm` 隔离 topdir
+    （`--define "_topdir ..."`），payload 先 stage 到 `%_sourcedir`，
+    `%install` 用 heredoc 写出合法的 `%files` 清单；缺 `rpmbuild` 时报错
+    **点名 dnf 安装命令并给出 deb/appimage 回退**；
+  - `verify_installer` 接受 RPM 魔数 `\xed\xab\xee\xdb`（此前只有 deb 的
+    `!<arch>` 与 AppImage 的 ELF 两种）；
+- **顺带修复测试自身的纪律问题**（0.2.57 记）：两处测试用真实
+  `C:\Windows\system32\calc.exe` 当探针路径，`system.openPath` 在门控放行时
+  会经 `os.startfile` **真的启动系统计算器**（开发者机器上不停弹窗）。
+  改用不存在的 `C:\nonexistent-forge-tests\no-such.exe`，并加注释锁住。
+
+**测试**（`tests/test_rpm_packaging.py` 14 条判据 + `test_appimage_packaging.py`
+同步改，RED→GREEN，行为变异自证——把 RPM 魔数接受删掉后 verify 判据转红）：
+格式选择三态后缀互不相同；spec 含全部必填 tag 且 `%install`/`%files` 正确；
+payload 必须 stage 到 `%_sourcedir`；产物是 RPM 魔数且 verify 通过；
+非包文件仍被拒；`create_installer` 分派到 rpm；缺 payload/图标/tool 各给
+可行动报错；换行字段拒。AppImage 测试的「非法格式」清单同步去掉 `rpm`。
+既有 824 条判据零改动仍全绿（纯增量）。
+
+全量：`824 passed, 2 skipped`（0.2.55 基线）→ 加 14 条后 `859 passed, 2 skipped`。
+
 ## 0.2.55 — AppImage 打包（补齐 Tauri 打包器支持面：Linux 便携格式）（2026-12-11）
 
 **生态位差异对标（§5 的打包器支持面）**：Tauri 的 Linux target 可打

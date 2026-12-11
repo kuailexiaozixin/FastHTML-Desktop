@@ -21,15 +21,15 @@ class PackagingError(RuntimeError):
 
 
 def _linux_format(settings: Settings) -> str:
-    """The Linux installer format: ``"deb"`` (default) or ``"appimage"``.
+    """The Linux installer format: ``deb`` (default), ``appimage``, or ``rpm``.
 
-    0.2.55: the first of the Tauri parity items for the packager. Configured by
-    ``[packaging] linuxFormat`` in forge.toml (see ``Settings.packaging``); an
-    absent/unknown value falls back to ``deb`` so every existing app is
-    byte-for-byte unchanged.
+    0.2.55 added AppImage; 0.2.56 adds rpm (Fedora/RHEL's native package
+    manager, which Tauri's Linux target also supports). Configured by
+    ``[packaging] linuxFormat``; an absent/unknown value falls back to ``deb``
+    so every existing app is byte-for-byte unchanged.
     """
     configured = str(getattr(getattr(settings, "packaging", None), "linux_format", "") or "").strip().lower()
-    return "appimage" if configured == "appimage" else "deb"
+    return configured if configured in ("appimage", "rpm") else "deb"
 
 
 # The desktop entry / AppRun inside an AppImage. `AppRun` is the executable the
@@ -61,7 +61,13 @@ def installer_path(root: Path, settings: Settings, system: Optional[str] = None)
     suffix = {
         "Darwin": "macOS.dmg",
         "Windows": "Windows.exe",
-        "Linux": "Linux.deb" if _linux_format(settings) == "deb" else "Linux.AppImage",
+        "Linux": {
+            "deb": "Linux.deb",
+            "appimage": "Linux.AppImage",
+            # 0.2.56: rpm joins the Linux formats — Fedora/RHEL's native
+            # package manager (Tauri's Linux target supports it too).
+            "rpm": "Linux.rpm",
+        }.get(_linux_format(settings), "Linux.deb"),
     }.get(current)
     if suffix is None:
         raise PackagingError(f"不支持的平台: {current}")
@@ -83,9 +89,11 @@ def create_installer(root: Path, settings: Settings) -> Path:
     elif system == "Windows":
         result = _windows(root, settings)
     elif system == "Linux":
-        # 0.2.55: the Linux target format is configurable (deb / appimage).
+        # 0.2.55: the Linux target format is configurable (deb / appimage / rpm).
         if _linux_format(settings) == "appimage":
             result = _appimage(root, settings)
+        elif _linux_format(settings) == "rpm":
+            result = _rpm(root, settings)
         else:
             result = _linux(root, settings)
     else:
@@ -107,11 +115,11 @@ def verify_installer(path: Path, system: Optional[str] = None) -> List[str]:
     if current == "Windows" and not header.startswith(b"MZ"):
         errors.append("Windows 安装包缺少 MZ 文件头")
     if current == "Linux" and not header.startswith(b"!<arch>\n"):
-        # 0.2.55: an AppImage is a runtime ELF binary prepended to a squashfs
-        # payload, so it carries the ELF magic, not the deb ar archive magic.
-        # Without this branch the AppImage format would always fail verification.
-        if not header.startswith(b"\x7fELF"):
-            errors.append("Debian 安装包文件头无效（期望 !<arch> 或 AppImage 的 ELF 头）")
+        # 0.2.55: an AppImage is an ELF runtime prepended to squashfs, and
+        # 0.2.56 an RPM carries the RPM magic — neither is `!<arch>`. Accept all
+        # three, else the new formats could never pass their own verification.
+        if not header.startswith(b"\x7fELF") and header[:4] != b"\xed\xab\xee\xdb":
+            errors.append("安装包文件头无效（期望 deb 的 !<arch>、AppImage 的 ELF 或 RPM 魔数）")
     if current == "Darwin":
         hdiutil = shutil.which("hdiutil")
         if not hdiutil:
@@ -371,3 +379,98 @@ def _find_appimage_tool() -> Optional[Path]:
             if candidate.is_file():
                 return candidate
     return None
+
+
+# ---------------------------------------------------------------------------
+# rpm (0.2.56) — Fedora/RHEL's native package format (Tauri parity)
+# ---------------------------------------------------------------------------
+
+def _rpm(root: Path, settings: Settings) -> Path:
+    """Build an RPM, mirroring Tauri's ``rpm`` Linux target.
+
+    An RPM is built by ``rpmbuild`` from a spec file whose %install/%files
+    stanzas declare the payload. Unlike deb, the build NEEDS a RPM build root
+    directory and a topdir layout; 0.2.56 uses ``--define "_topdir ..."`` to
+    keep the whole build inside the project's build/cache, exactly like the deb
+    staging tree, so nothing lands in the user's home RPM tree.
+
+    The spec's *single-line* discipline mirrors the deb's (0.2.2): every field
+    ends up in a line-parsed file, so a newline would inject a fake key.
+    """
+    for _field, _value in (("name", settings.project.name),
+                           ("description", settings.project.description),
+                           ("developer", settings.project.developer)):
+        if any(c in _value for c in "\n\r\0"):
+            raise PackagingError(f"[project] {_field} 必须是单行文本（含换行，已拒绝）")
+
+    executable = root / "build" / settings.project.name
+    if not executable.is_file():
+        raise PackagingError(f"找不到 Linux 应用: {executable}")
+    icon = settings.asset_dir / "logo.png"
+    if not icon.is_file():
+        raise PackagingError(f"缺少 Linux 图标: {icon}")
+
+    rpmbuild = shutil.which("rpmbuild")
+    if not rpmbuild:
+        raise PackagingError(
+            "找不到 rpmbuild：请安装 rpm-build（Fedora/RHEL："
+            "sudo dnf install rpm-build），或在 forge.toml 的 [packaging] 设"
+            " linuxFormat = \"deb\"/\"appimage\" 改用其它打包格式"
+        )
+
+    slug = settings.project.slug
+    topdir = root / "build" / "cache" / "rpm"
+    for sub in ("BUILD", "RPMS", "SPECS", "SRPMS", "BUILDROOT", "SOURCES"):
+        (topdir / sub).mkdir(parents=True, exist_ok=True)
+
+    # --- payload into %_sourcedir -------------------------------------------
+    # 0.2.55's AppImage path copies from the build dir; rpmbuild's sandbox only
+    # exposes %{_sourcedir} to %install, so stage the payload there.
+    shutil.copy2(executable, topdir / "SOURCES" / settings.project.name)
+    shutil.copy2(icon, topdir / "SOURCES" / "logo.png")
+
+    # --- spec file --------------------------------------------------------------
+    arch = "aarch64" if platform.machine().lower() in {"arm64", "aarch64"} else "x86_64"
+    spec = (
+        f"Name: {slug}\n"
+        f"Version: {settings.project.version}\n"
+        f"Release: 1\n"
+        f"Summary: {settings.project.description or settings.project.name}\n"
+        f"License: AGPL-3.0-only\n"
+        f"BuildArch: {arch}\n"
+        "%description\n"
+        f"{settings.project.description or settings.project.name}\n"
+        "%install\n"
+        "mkdir -p %{buildroot}/opt/@" + slug + "@/bin\n"
+        "mkdir -p %{buildroot}/usr/share/applications\n"
+        "mkdir -p %{buildroot}/usr/share/icons/hicolor/128x128/apps\n"
+        "cp %{_sourcedir}/" + settings.project.name + " %{buildroot}/opt/@" + slug + "@/bin/@" + slug + "@\n"
+        "cp %{_sourcedir}/logo.png %{buildroot}/usr/share/icons/hicolor/128x128/apps/@" + slug + "@.png\n"
+        "cat > %{buildroot}/usr/share/applications/@" + slug + "@.desktop <<'EOF'\n"
+        "[Desktop Entry]\n"
+        f"Name={settings.project.name}\n"
+        f"Comment={settings.project.description}\n"
+        f"Exec=/opt/{slug}/bin/{slug}\n"
+        f"Icon={slug}\n"
+        "Terminal=false\n"
+        "Type=Application\n"
+        "Categories=Utility;\n"
+        "EOF\n"
+        "%files\n"
+        f"/opt/{slug}/bin/{slug}\n"
+        f"/usr/share/applications/{slug}.desktop\n"
+        f"/usr/share/icons/hicolor/128x128/apps/{slug}.png\n"
+    )
+    spec_path = topdir / "SPECS" / f"{slug}.spec"
+    spec_path.write_text(spec, encoding="utf-8")
+
+    _run([rpmbuild, "--define", f"_topdir {topdir}", "-bb", str(spec_path)], root)
+
+    output = installer_path(root, settings, "Linux")
+    built = topdir / "RPMS" / arch / f"{slug}-{settings.project.version}-1.{arch}.rpm"
+    if not built.is_file():
+        raise PackagingError(f"rpmbuild 未产出预期文件: {built}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.unlink(missing_ok=True)
+    shutil.copy2(built, output)
+    return output

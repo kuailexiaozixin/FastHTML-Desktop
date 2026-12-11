@@ -81,7 +81,12 @@ def test_empty_capability_disables_all_core_api(settings):
 def test_gated_method_is_not_found(settings):
     """A gated-out method must be METHOD_NOT_FOUND, not a partial stub."""
     app = Application(settings, core_api=["window"])
-    res = app.bridge.call("system.openPath", {"path": "C:\\Windows\\system32\\calc.exe"})
+    # NOTE: NEVER use a real executable path here — even when the gate
+    # passes the call through (default app), `open_path` would really launch it
+    # via os.startfile. A nonexistent path fails at resolution, not launch.
+    res = app.bridge.call(
+        "system.openPath", {"path": "C:\\nonexistent-forge-tests\\no-such.exe"}
+    )
     assert res["ok"] is False, res
     assert res["error"]["code"] == "METHOD_NOT_FOUND", res["error"]
 

@@ -88,6 +88,28 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.56（2026-12-11）— 收尾 Linux 打包器支持面：rpm 格式
+
+**对标发现（§5 的打包器支持面收尾）**：Tauri 的 Linux target 可打
+deb / rpm / AppImage；本框架 0.2.55 补了 AppImage，但 Fedora/RHEL 用户
+仍没有原生 `.rpm` 产物，只能用 AppImage（不与系统包管理器集成）。
+
+**本轮改动**：
+- `[packaging] linuxFormat` 合法值扩展为 `{"deb", "appimage", "rpm"}`；
+- `pkg/installer.py` 新增 `_rpm()`：隔离 topdir（`build/cache/rpm`，
+  不污染用户 home RPM 树）、payload stage 到 `%_sourcedir`、
+  heredoc 写 desktop 条目、`%files` 清单；缺 `rpmbuild` 时报错点名
+  dnf 命令并给出另外两种格式的回退；
+- `verify_installer` 接受 RPM 魔数 `\xed\xab\xee\xdb`。
+
+**判据**：`tests/test_rpm_packaging.py` 14 条 + AppImage 测试同步。
+**差距变化**：`gap_open` 仍为 0（深化项），打包器支持面三格式齐全。
+
+> 顺带记录（非差距项，测试纪律修复）：两处测试曾以真实
+> `calc.exe` 当探针，`system.openPath` 在门控放行时会经 `os.startfile`
+> 真启动系统计算器；已改为不存在的路径并加注释锁住。已关掉当时残留
+> 的 Calculator 进程。
+
 ### 0.2.55（2026-12-11）— 生态位深化：AppImage 打包（补齐 Tauri 打包器支持面）
 
 **对标发现（§5 的打包器支持面）**：Tauri 的 Linux target 可打

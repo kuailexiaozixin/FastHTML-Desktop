@@ -181,17 +181,25 @@ def test_open_window_before_primary_becomes_primary(settings):
 
 
 def test_system_service_sees_the_primary(settings):
-    """SystemService's provider lambda still resolves 'the window'."""
+    """SystemService's provider lambda still resolves 'the window'.
+
+    The probe is a path that cannot exist, so resolution either reaches the
+    primary's opener and fails harmlessly, or short-circuits — the point is
+    the WINDOW resolved (past the None-check), not that a file was launched.
+    0.2.57: never use a real system executable here (``calc.exe`` really pops
+    up the Calculator app on a developer's machine).
+    """
     app = Application(settings)
     w = _FakeWindow()
     app.window = w
-    # system.openPath fails fast on a fake window, but the resolution is what we test
     try:
-        app.system.open_path("C:\\Windows\\system32\\calc.exe")
+        app.system.open_path("C:\\nonexistent-forge-tests\\no-such.exe")
     except Exception:
         pass
     # the service did resolve our primary (it got past the None-check)
     assert app.system is not None
+    # and the registry still points at the primary we assigned
+    assert app.window is w
 
 
 # --- emit routing ---------------------------------------------------------------
