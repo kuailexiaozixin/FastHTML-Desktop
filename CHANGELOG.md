@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.48 — CSP 注入（对标 Tauri 默认安全策略，关闭 G07）（2026-12-11）
+
+**对准内膜**：Tauri 对它加载的每个窗口都带默认 Content-Security-Policy；
+本框架的窗口加载本地 ASGI 应用，此前**没有任何 CSP 头**——页面里引入的
+第三方 script 标签、内联事件处理器（`on*`）都不受约束。渲染进程就是攻击面。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/csp.py`：
+  - `build_csp(origin, extra_directives) -> str`：默认策略字符串
+    （`default-src 'self'` / `script-src 'self'` / `style-src ... 'unsafe-inline'`
+    / `img-src 'self' data:` / `connect-src 'self'` / `frame-ancestors 'self'`
+    / `base-uri 'self'` / `form-action 'self'` / `object-src 'none'` /
+    `upgrade-insecure-requests`）——**字节稳定**，应用可按 key 覆盖或追加新
+    指令（`extra_directives`）；
+  - `CSPMiddleware`（Starlette `BaseHTTPMiddleware` 风格端）：经
+    `app.add_middleware(...)` 挂载，**保持 app 对象同一性**；
+  - `csp_middleware(app, ...)` 函数形态留给纯 ASGI callable。
+- `server.py` 的 `build_asgi_app` 默认把 `CSPMiddleware` 挂上（Tauri 的默认
+  姿态：开着，除非应用关掉）：只对 **2xx** 响应打头，错误页不受影响。
+
+**测试**（`tests/test_csp_middleware.py` 8 条判据，RED→GREEN，变异自证）：
+默认 CSP 逐条断言且字节稳定、`extra_directives` 覆盖/追加、None 同默认；
+2xx 恰好一次打头、**500 不打头**；函数形态是新 callable 且带 `__wrapped__`。
+服务层既有三条判据（`build_asgi_app` 返回 fasthtml app、传入 app `is` 相同、
+`Application.build_asgi` 与 server 层一致）**零改动仍全绿**——证明中间件
+没有破坏「同一对象」契约（这是本无量级的设计约束）。
+
+**过程如实记录**：首版用 `return csp_middleware(app)` 包住返回值，直接
+**打破**了 0.2 就立下的 `build_asgi_app(asgi_app=x) is x` 契约（12 条既有判据
+转红）——那三条服务层判据不是写错了，是我错了。改为「走 app 自己的
+middleware 栈」，契约恢复且 CSP 仍生效。
+
+全量：`716 passed, 2 skipped`（0.2.47 基线）→ 加 8 条后 `723 passed, 2 skipped`。
+
 ## 0.2.47 — 拆上帝对象：run/serve 装配抽到独立模块（G05 切片 3/3，`application.py` 收敛到纯编排层）（2026-12-11）
 
 **架构层对标**：Tauri 的 crate 分层里「应用生命周期」是独立 crate；

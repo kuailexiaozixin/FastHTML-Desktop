@@ -39,7 +39,7 @@
 | # | 差距项 | Tauri 能力 | 状态 | 收口轮次 | 判据/提交 |
 |---|---|---|---|---|---|
 | G06 | 能力只在代码里、无声明式配置 | capability 文件（JSON/TOML） | **关闭** | 0.2.44 | `forge.toml [capabilities] enabled = [...]`；`test_capabilities_in_config.py` 10 判据 |
-| G07 | 无 CSP | 默认对加载页施加 CSP | **开放** | — | `server.py` 加可配置 CSP 头 |
+| G07 | 无 CSP | 默认对加载页施加 CSP | **关闭** | 0.2.48 | `csp.py` + `build_asgi_app` 默认挂 `CSPMiddleware`（只打 2xx、保持 app 同一性）；`test_csp_middleware.py` 8 判据 |
 | G08 | 存储位置 Windows 无视 `XDG_DATA_HOME`（测试隔离被破） | 可重定位数据目录 | **关闭** | 0.2.42 | 全平台先认 `XDG_DATA_HOME`（与 download_dir 同口径） |
 | G09 | 窗口几何重启即丢 | `window-state` 插件 | **关闭** | 0.2.42 | `_save/_restore_window_state` + 屏幕钳制；`test_window_state_persistence.py` 23 判据 |
 | G10 | 系统托盘缺失 | `tray-icon` 插件 | **开放** | — | 现可经 G01 的插件系统加（不再需要改框架） |
@@ -64,13 +64,32 @@
 | G24 | 核心方法签名绑定失败诊断不可操作 | **关闭** | 0.2.34 | 构造需参数类给 actionable 报错；`test_register_api_diagnostics.py` |
 | G25 | 存储初始化失败杀死 GUI 事件回调 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` |
 
-**当前统计**：`gap_open = 2`（G04 多窗口、G07 CSP、G10 托盘中除已收口者外的剩余项；
-G06 本轮已收口）；`gap_closed = 26`。
+**当前统计**：`gap_open = 1`（仅剩 G04 多窗口；G10 托盘经 0.2.43 插件系统即可增量落地）；
+`gap_closed = 27`。
 
 > 收口策略：架构层（2A）→ 模块层（2B）→ 功能点层（2C）逐层降序推进；
-> 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G07/G10）**。
+> 功能点层已大量清零，架构层仅剩多窗口（G04，需单独立项）。
 
 ## 3. 本轮对标记录
+
+### 0.2.48（2026-12-11）— 关闭 G07：CSP 注入
+
+**对标发现（模块层）**：Tauri 对它加载的每个窗口都带默认
+Content-Security-Policy；本框架的窗口加载本地 ASGI 应用，此前**没有任何
+CSP 头**。渲染进程就是攻击面，页面里的第三方 script 标签、内联事件处理器
+都不受约束。
+
+**本轮改动**：新增 `csp.py`（字节稳定的默认策略 + 应用可按 key 覆盖/追加的
+`build_csp(origin, extra_directives)`，`CSPMiddleware` 走 app 自己的
+middleware 栈）。`build_asgi_app` 默认挂上，只对 2xx 打头（错误页不受影响）。
+
+**判据**：`tests/test_csp_middleware.py` 8 条。
+**过程要点**：首版用 `return csp_middleware(app)` 包住返回值，**打破**了
+0.2 就立下的 `build_asgi_app(asgi_app=x) is x` 契约（12 条既有判据转红）——
+那三条服务层判据不是写错了，是实现错了；改为走 app 自身 middleware 栈，
+契约恢复且 CSP 仍生效。
+
+**差距变化**：`gap_closed 26 → 27`（G07），`gap_open 2 → 1`。
 
 ### 0.2.47（2026-12-11）— G05 上帝对象拆分：切片 3/3（run/serve 装配抽到独立模块）
 

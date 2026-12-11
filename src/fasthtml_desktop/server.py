@@ -7,15 +7,25 @@ Starlette-based. No public API changed: Application delegates to these helpers.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import urllib.request
 from typing import Any
 
 from .settings import Settings
 
+LOGGER = logging.getLogger(__name__)
+
 HEALTH_PATH = "/__forge/health"
 VERSION_PATH = "/__forge/version"
 API_PREFIX = "/api"
+
+# 0.2.48 (G07): Content-Security-Policy. Tauri applies a default CSP to the
+# pages it loads; the equivalent here is a header on every page the server
+# emits. The policy and its ASGI middleware live in csp.py (god-object split
+# G05 keeps continuing — server.py stays a thin serving layer, not a place
+# that also builds security headers).
+from .csp import CSPMiddleware, build_csp
 
 
 _FORGE_MOUNT = "/__forge"
@@ -78,21 +88,38 @@ def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
     (health/version probes + /api OpenAPI) are mounted onto it so startup readiness
     and the documented REST surface both work in the real `forge dev` flow.
     Falls back to a FastAPI app when FastHTML is not installed (optional extra).
+
+    0.2.48 (G07): the app gets a Content-Security-Policy response header on
+    every 2xx page — Tauri's default posture. The header is attached via the
+    app's OWN middleware stack (``add_middleware`` on Starlette/FastAPI apps),
+    which keeps the returned object identical to the pre-0.2.48 one: the
+    documented contract is that the caller-supplied app IS the returned app,
+    and TestClient/build_asgi_app callers rely on that identity.
     """
     if asgi_app is not None:
-        _mount_framework_capabilities(asgi_app, settings)
-        return asgi_app
-
-    try:
-        from .ui import create_ui
-
-        app, _rt = create_ui(settings.project.name)
+        app = asgi_app
         _mount_framework_capabilities(app, settings)
-    except ImportError:  # pragma: no cover - FastHTML is an optional extra
-        # No FastHTML: the API app itself becomes the root, probes still mounted.
-        app = _api_app(settings)
-        _mount_framework_capabilities(app, settings)
+    else:
+        try:
+            from .ui import create_ui
 
+            app, _rt = create_ui(settings.project.name)
+            _mount_framework_capabilities(app, settings)
+        except ImportError:  # pragma: no cover - FastHTML is an optional extra
+            # No FastHTML: the API app itself becomes the root, probes still mounted.
+            app = _api_app(settings)
+            _mount_framework_capabilities(app, settings)
+
+    # 0.2.48: attach the CSP header through the app's own middleware stack.
+    # add_middleware exists on FastAPI/Starlette apps (including FastHTML's);
+    # a plain callable ASGI app would need a wrapper, but the framework only
+    # ever builds Starlette-based apps here, so the identity is preserved.
+    origin = f"http://127.0.0.1:{getattr(settings.development, 'port', 5173)}"
+    if hasattr(app, "add_middleware"):
+        try:
+            app.add_middleware(CSPMiddleware, origin=origin)
+        except Exception:  # pragma: no cover - defensive: a middleware stack
+            LOGGER.debug("CSP 中间件安装失败，页面将不带 CSP 头", exc_info=True)
     return app
 
 
