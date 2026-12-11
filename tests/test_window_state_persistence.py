@@ -25,9 +25,9 @@ import pytest
 from fasthtml_desktop.application import (
     WINDOW_STATE_KEY,
     Application,
-    _WINDOW_MAX_SIDE,
-    _WINDOW_MIN_SIDE,
 )
+# 0.2.45: the bounds moved with the logic to window_state.py; import from there.
+from fasthtml_desktop.window_state import _WINDOW_MAX_SIDE, _WINDOW_MIN_SIDE
 from fasthtml_desktop.settings import Settings
 
 

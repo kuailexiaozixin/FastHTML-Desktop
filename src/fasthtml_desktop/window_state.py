@@ -1,0 +1,162 @@
+"""Window-geometry persistence, Tauri `window-state` parity.
+
+Extracted from ``Application`` in 0.2.45 as part of the god-object split
+(G05 in docs/TAURI-BENCHMARK.md): the 0.2.42 save/restore logic lived inside
+the 400-line ``application.py``; it now has its own module, testable without
+constructing an ``Application``.
+
+``WindowStateManager`` owns:
+  * the storage key (``__forge_window_state``),
+  * reading + sanitising a persisted geometry (bounds check against the
+    current screen, reject corrupt / off-screen / 0-size payloads),
+  * writing the live geometry on close,
+  * the ``_save``/``_restore`` pair called by ``Application``.
+
+The manager is constructed with a ``JsonStorage`` instance, so all the
+atomic-write guarantees that storage already has are inherited for free.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Mapping, Optional
+
+from .storage.json_store import JsonStorage
+
+LOGGER = logging.getLogger(__name__)
+
+#: The storage key under which the window geometry is persisted.
+#: Exported (not a bare module-level private) so ``Application`` and tests
+#: can reference it without re-implementing the string.
+WINDOW_STATE_KEY = "__forge_window_state"
+
+#: Guard rails for a restored state. A value outside these bounds means the
+#: payload is corrupt or comes from a different machine — fall back to
+#: defaults rather than opening a zero-size or absurd window.
+_WINDOW_MIN_SIDE = 120
+_WINDOW_MAX_SIDE = 16384
+
+
+class WindowStateManager:
+    """Persist and restore the live window's geometry (width/height/x/y/maximized).
+
+    Usage::
+
+        manager = WindowStateManager(storage)
+        # on open:
+        manager.restore(screen, window_kw)   # overlays saved state on the kwargs
+        # on close:
+        manager.save(window)                 # reads live geometry into storage
+
+    Every public method is exception-safe for the GUI-thread case: a failure
+    to read/write the store never raises — the window must still open/close
+    normally. A corrupted or off-screen state silently falls back to the
+    defaults, never producing a zero-size window.
+    """
+
+    def __init__(self, storage: JsonStorage) -> None:
+        self._storage = storage
+
+    # --- reading -------------------------------------------------------------
+
+    def read(self) -> Optional[dict[str, Any]]:
+        """Return the persisted geometry, or None when absent/unusable.
+
+        The payload must be a dict with:
+          - ``width`` / ``height``: int, in ``[_WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE]``;
+          - optional ``x`` / ``y``: int;
+          - optional ``maximized``: bool.
+        Any other shape (non-dict, non-int side, out-of-range side, wrong
+        nesting) is treated as unusable and yields ``None``.
+        """
+        try:
+            raw = self._storage.get(WINDOW_STATE_KEY)
+        except Exception:
+            return None
+        if not isinstance(raw, dict):
+            return None
+        out: dict[str, Any] = {}
+        for field in ("width", "height"):
+            value = raw.get(field)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            if not (_WINDOW_MIN_SIDE <= value <= _WINDOW_MAX_SIDE):
+                return None
+            out[field] = value
+        for field in ("x", "y"):
+            value = raw.get(field)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            out[field] = value
+        out["maximized"] = bool(raw.get("maximized", False))
+        return out
+
+    # --- restore -------------------------------------------------------------
+
+    def restore(self, screen: Any, window_kw: dict[str, Any]) -> None:
+        """Overlay a saved geometry onto *window_kw*, clamped to *screen*.
+
+        A saved position that lands (partly) off-screen — a monitor was
+        unplugged, or the resolution shrank — is discarded rather than
+        opening the window somewhere the user cannot see. This mirrors Tauri.
+
+        Returns without mutating *window_kw* when no saved state is present,
+        the screen has no usable size, or the payload is unusable.
+        """
+        state = self.read()
+        if not state:
+            return
+        try:
+            screen_w = int(getattr(screen, "width"))
+            screen_h = int(getattr(screen, "height"))
+        except (TypeError, ValueError):
+            return
+        if screen_w <= 0 or screen_h <= 0:
+            return
+        width = min(state["width"], max(_WINDOW_MIN_SIDE, screen_w))
+        height = min(state["height"], max(_WINDOW_MIN_SIDE, screen_h))
+        window_kw["width"] = width
+        window_kw["height"] = height
+        if "x" in state and "y" in state:
+            # Keep the window REACHABLE: its left/top corner must sit inside
+            # the screen (allowing a little negative for the off-screen taskbar),
+            # and at least _WINDOW_MIN_SIDE of it must remain visible. The body
+            # MAY cross the right/bottom edge — Tauri keeps such states; only a
+            # fully invisible position is discarded.
+            if 0 <= state["x"] <= max(screen_w - _WINDOW_MIN_SIDE, 0) \
+                    and 0 <= state["y"] <= max(screen_h - _WINDOW_MIN_SIDE, 0):
+                window_kw["x"] = state["x"]
+                window_kw["y"] = state["y"]
+        if state["maximized"]:
+            window_kw["maximized"] = True
+            window_kw["fullscreen"] = False   # maximized and fullscreen conflict
+
+    # --- save ----------------------------------------------------------------
+
+    def save(self, window: Any) -> None:
+        """Persist the live geometry of *window*. Never raises.
+
+        *window* may be ``None`` (window not yet created or already destroyed),
+        and its geometry getters may themselves raise (the backend no longer
+        reports it). All three cases are swallowed: a failed save must never
+        block closing the window.
+        """
+        if window is None:
+            return
+        try:
+            state = {
+                "width": int(window.width),
+                "height": int(window.height),
+                "x": int(window.x),
+                "y": int(window.y),
+                "maximized": bool(getattr(window, "maximized", False)),
+            }
+            self._storage.set(WINDOW_STATE_KEY, state)
+        except Exception:
+            LOGGER.debug("FastHTML-Desktop 窗口状态保存失败", exc_info=True)
+
+
+def create_manager(storage: JsonStorage) -> WindowStateManager:
+    """Factory (used by Application; also handy in tests)."""
+    return WindowStateManager(storage)

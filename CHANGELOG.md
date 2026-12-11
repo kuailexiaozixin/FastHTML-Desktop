@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.45 — 拆上帝对象：窗口状态持久化抽到独立模块（Tauri crate 分层对齐，G05 进行中）（2026-12-11）
+
+**架构层对标**：Tauri 的架构是**按关注点拆的小 crate**；本框架的
+`application.py` 是 393 行上帝对象（生命周期+服务+窗口+几何+核心 API+能力
+门控+存储+更新器）。本轮把**窗口状态持久化**（0.2.42 加的那 80 行逻辑）抽成
+独立模块，是 G05（关注点分离）的第一片。
+
+**改动**（**纯搬移，行为零变化**）：
+- 新增 `src/fasthtml_desktop/window_state.py`：`WindowStateManager(storage)`
+  的 `read()` / `restore(screen, kw)` / `save(window)` 三个方法 +
+  `WINDOW_STATE_KEY` 常量 + 两个越界常数；
+- `application.py` 里删掉内联的 `_read_window_state`（80 行逻辑），
+  保留两个**薄委托** `_restore_window_state` / `_save_window_state`，
+  公共面不变；`WINDOW_STATE_KEY` 从新模块**再导出**，旧 import 路径稳定。
+- `Application.__init__` 里构造 `_window_state_manager`（构造期而非 run 期，
+  便于无头/测试场景触达）。
+
+**行数变化**：`application.py` 393 → **332**（−61 行），新增
+`window_state.py` **136 行**（含文档串与判据说明，实际逻辑约 90 行）。
+
+**测试**（`tests/test_window_state_module.py` 8 条判据，RED→GREEN，变异自证）：
+搬移后 `Application` 不再拥有 `_read_window_state`（判据锁住「逻辑真走了」）、
+`WINDOW_STATE_KEY` 在新模块可 import 且值不变、管理器由 Application 构造、
+**直接驱动管理器**的 save/read 往返、坏 payload 全回落、出屏坐标丢弃、
+save 永抛、`Application` 的两个委托方法**确实只是委托**（monkeypatch 管理器
+后断言调用透传，而非逻辑副本）。
+既有 23 条窗口状态判据（`test_window_state_persistence.py`）**零改动**仍全绿——
+纯搬移的回归锁。
+
+全量：`689 passed, 2 skipped`（0.2.44 基线）→ 加 8 条后 `697 passed, 2 skipped`。
+
 ## 0.2.44 — 能力表声明式（`forge.toml [capabilities]`，对标 Tauri capability 文件，关闭 G06）（2026-12-11）
 
 **架构层对标**：0.2.41 的能力门控是**构造参数**（`Application(..., core_api=[...])`），

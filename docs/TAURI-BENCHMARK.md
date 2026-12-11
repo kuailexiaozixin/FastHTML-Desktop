@@ -32,7 +32,7 @@
 | G02 | IPC 能力全量无条件暴露（与 G01 同源） | Capability 门控 | **关闭** | 0.2.41 | `core_api` 参数 + 未知组拒绝；`test_core_api_capability.py` 11 判据 |
 | G03 | 无生命周期钩子机制（硬编码 `_on_shown`） | 插件 `setup/on_event` | **关闭** | 0.2.43 | `startup`/`shown`/`closing` 转发给插件 `on_event`，异常不进 GUI 循环 |
 | G04 | 单窗口（`self.window` 唯一） | 多窗口管理 | **开放** | — | 架构改造面较大，需单独立项（涉及 instance_lock/几何持久化的多实例化） |
-| G05 | 上帝对象：`application.py` 315 行承担生命周期+服务+窗口+几何+API+门控+存储+更新器 | 关注点分离的 crate 分层 | **进行中** | 0.2.43 已切片 | 插件系统把「扩展」剥离出 `application.py`；余下几何/生命周期仍内联，后续继续拆 |
+| G05 | 上帝对象：`application.py` 393 行承担 8 种职责 | 关注点分离的 crate 分层 | **进行中** | 0.2.45 切片 1/3 | 窗口状态抽到 `window_state.py`（application.py 393→332 行）；`test_window_state_module.py` 8 判据 + 既有 23 判据零改动仍全绿（纯搬移锁） |
 
 ### 2B. 模块层（子系统差距）
 
@@ -72,27 +72,33 @@ G06 本轮已收口）；`gap_closed = 26`。
 
 ## 3. 本轮对标记录
 
-### 0.2.44（2026-12-11）— 关闭 G06：能力表声明式（Tauri capability 文件）
+### 0.2.45（2026-12-11）— G05 上帝对象拆分：切片 1（窗口状态持久化抽到独立模块）
 
-**对标发现（架构层）**：0.2.41 把能力门控做成了**构造参数**——门控姿态只能写在
-Python 里。Tauri 的 capability 模型是**声明式**的：capability 文件在项目里、决定
-哪些命令被放行，拼错的 capability 名在启动时报错而不是被静默忽略。
+**对标发现（架构层）**：Tauri 的 crate 分层按**单一关注点**拆分（窗口管理、
+IPC、能力门控、更新器各自独立），本框架的 `application.py` 是 393 行上帝对象
+（8 种职责混在一处）。本轮切第一刀：**把 0.2.42 加进去的窗口状态持久化逻辑
+抽到独立模块**，是 Tauri `window-state` 插件在本框架里的对应物。
 
 **本轮改动**：
-- `settings.py` 新增 `CapabilitySettings` 与 `[capabilities]` 表，`_KNOWN_TABLES`
-  同步登记（0.2.31 的未知键校验自动挡住表名/键名拼写错误）；
-- 语义对齐 Tauri：缺表 = 全开（向后兼容）、`enabled = []` = 全关、条目必须
-  非空字符串；
-- `application.py`：`core_api` 显式传参优先，未传时读 `settings.capabilities.enabled`；
-  校验集合 = 核心组 ∪ 已注册插件命名空间，**配置表里写了一个还没有任何插件
-  注册的组名时构造期报错**（与 Tauri「未知 capability 启动即拒」同口径）。
+- 新增 `src/fasthtml_desktop/window_state.py`：`WindowStateManager(storage)`
+  的 `read/restore/save` + 键/越界常数；
+- `application.py` 删掉内联的 80 行逻辑（含 `_read_window_state`），保留两个
+  **薄委托**，公共面不变；`WINDOW_STATE_KEY` 从新模块再导出（旧 import 稳定）；
+- `Application.__init__` 构造 `_window_state_manager`（构造期而非 run 期）。
 
-**判据**：`tests/test_capabilities_in_config.py` 10 条。
-**差距变化**：`gap_closed 25 → 26`（G06）。
+**行数变化**：`application.py` **393 → 332**（−61），新模块 136 行（含文档串，
+实际逻辑约 90 行）。
+**判据**：`tests/test_window_state_module.py` 8 条——搬移后 Application 不再拥有
+读者（结构判据锁住「逻辑真走了」）、委托透传而非逻辑副本、直接驱动管理器
+的往返/坏 payload/出屏/永抛各 case；既有 23 条窗口状态判据**零改动**仍全绿
+（纯搬移的回归锁）。
 
-### 0.2.43（2026-12-11）— 架构层首片：关闭 G01 + G03（插件/扩展系统）
-（详见 CHANGELOG.md；本轮建立了插件基类与 `Application(plugins=...)`，
-插件命名空间同时是能力组，为 G06 的声明式能力表铺了地基。）
+**差距变化**：G05 进行中 1/3（余下：生命周期事件分发、核心 API 注册表、
+ASGI/服务层，后续继续拆）。
+
+### 0.2.44（2026-12-11）— 关闭 G06：能力表声明式（Tauri capability 文件）
+（详见 CHANGELOG.md；`forge.toml [capabilities]` 表 + 与 0.2.41/0.2.43 的
+代码参数同口径，缺表=全开、`[]`=全关、未知组名构造期拒。）
 
 **对标发现（架构层）**：Tauri 的架构**就是**插件体系——核心 crate 不认识
 tray/SQL/updater，每个 `tauri-plugin-*` 贡献「命令 + 权限 + 生命周期钩子 + JS 绑定」。

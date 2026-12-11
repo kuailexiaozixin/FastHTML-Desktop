@@ -24,6 +24,11 @@ from .settings import Settings
 from .storage import JsonStorage
 from .desktop import runtime_bridge
 from .update import ApplicationUpdater
+# 0.2.45: window-state persistence moved to its own module (god-object split,
+# G05). The thin delegates _restore_window_state / _save_window_state stay on
+# Application so the public surface is unchanged; the logic is in window_state.
+from . import window_state as _window_state
+from .window_state import WindowStateManager, WINDOW_STATE_KEY
 
 import fasthtml_desktop.plugin as plugin_module
 
@@ -83,15 +88,10 @@ def build_window_kwargs(
 CORE_API_GROUPS: tuple[str, ...] = ("system", "window", "storage", "applicationUpdate")
 
 # 0.2.42: key under which the window geometry is persisted (Tauri window-state).
-# Kept in the same JsonStorage the app already has, so it travels with the app
-# data directory and is covered by the existing atomic-write guarantees.
-WINDOW_STATE_KEY = "__forge_window_state"
-
-# Guard rails for a restored state. A value outside these bounds means the
-# payload is corrupt or comes from a different machine — fall back to defaults
-# instead of opening a zero-size or absurd window.
-_WINDOW_MIN_SIDE = 120
-_WINDOW_MAX_SIDE = 16384
+# 0.2.45: the key itself and all the save/restore logic moved to window_state.py
+# (god-object split, G05); this re-export keeps the import path stable for
+# existing tests and docs.
+WINDOW_STATE_KEY = _window_state.WINDOW_STATE_KEY
 
 
 class Application:
@@ -151,6 +151,11 @@ class Application:
             self._core_api = None          # None = no restriction (default)
         self.instance_lock = InstanceLock(settings.app_data_dir / ".instance.lock")
         self.storage = JsonStorage(settings.app_data_dir / settings.storage.filename)
+        # 0.2.45: the window-state manager is constructed here (not in run()) so
+        # that tests / headless use can reach it without booting a window.
+        self._window_state_manager: WindowStateManager = _window_state.create_manager(
+            self.storage
+        )
         self.system = SystemService(settings, lambda: self.window)
         # Vendored from PPX: application self-update via Bridge RPCs.
         self.application_updater = ApplicationUpdater(
@@ -345,93 +350,24 @@ class Application:
         except Exception:
             LOGGER.exception("FastHTML-Desktop 存储初始化失败（窗口仍会继续运行）")
 
-    # --- window state (0.2.42, Tauri window-state parity) --------------------
-
-    def _read_window_state(self) -> dict[str, Any] | None:
-        """Read the persisted geometry, or None when absent/unusable.
-
-        0.2.42: geometry used to be derived from settings.window.*_ratio on every
-        launch, so a user's resized window was forgotten on restart. This mirrors
-        Tauri's window-state plugin: persist on close, restore on open, and never
-        restore a nonsense value (corrupt payload / different machine).
-        """
-        try:
-            raw = self.storage.get(WINDOW_STATE_KEY)
-        except Exception:
-            return None                     # unreadable store: defaults are fine
-        if not isinstance(raw, dict):
-            return None
-        out: dict[str, Any] = {}
-        for field in ("width", "height"):
-            value = raw.get(field)
-            if isinstance(value, bool) or not isinstance(value, int):
-                return None
-            if not (_WINDOW_MIN_SIDE <= value <= _WINDOW_MAX_SIDE):
-                return None
-            out[field] = value
-        for field in ("x", "y"):
-            value = raw.get(field)
-            if value is None:
-                continue
-            if isinstance(value, bool) or not isinstance(value, int):
-                return None
-            out[field] = value
-        out["maximized"] = bool(raw.get("maximized", False))
-        return out
+    # --- window state (0.2.42 Tauri window-state parity; 0.2.45 moved to
+    # --- window_state.py as part of the god-object split, G05) ---------------
 
     def _restore_window_state(self, screen: Any, window_kw: dict[str, Any]) -> None:
-        """Overlay a saved geometry onto *window_kw*, clamped to *screen*.
+        """Overlay the user's saved geometry over the ratio defaults.
 
-        A saved position that lands (partly) off-screen — a monitor was
-        unplugged, or the resolution shrank — is discarded rather than opening
-        the window somewhere the user cannot see. This is what Tauri does too.
+        0.2.45: the 0.2.42 read/write logic now lives in
+        :class:`fasthtml_desktop.window_state.WindowStateManager` (its own
+        module, testable without an ``Application``); this method is a
+        thin delegate so ``Application``'s surface is unchanged.
         """
-        state = self._read_window_state()
-        if not state:
-            return
-        try:
-            screen_w = int(getattr(screen, "width"))
-            screen_h = int(getattr(screen, "height"))
-        except (TypeError, ValueError):
-            return
-        if screen_w <= 0 or screen_h <= 0:
-            return
-        width = min(state["width"], max(_WINDOW_MIN_SIDE, screen_w))
-        height = min(state["height"], max(_WINDOW_MIN_SIDE, screen_h))
-        window_kw["width"] = width
-        window_kw["height"] = height
-        if "x" in state and "y" in state:
-            # Keep the window REACHABLE: its left/top corner must sit inside the
-            # screen (allowing a little negative for the off-screen taskbar),
-            # and at least _WINDOW_MIN_SIDE of it must remain visible. The body
-            # MAY cross the right/bottom edge — Tauri keeps such states; only a
-            # fully invisible position is discarded.
-            if 0 <= state["x"] <= max(screen_w - _WINDOW_MIN_SIDE, 0) \
-                    and 0 <= state["y"] <= max(screen_h - _WINDOW_MIN_SIDE, 0):
-                window_kw["x"] = state["x"]
-                window_kw["y"] = state["y"]
-        if state["maximized"]:
-            window_kw["maximized"] = True
-            window_kw["fullscreen"] = False   # maximized and fullscreen conflict
+        self._window_state_manager.restore(screen, window_kw)
 
     def _save_window_state(self, *_args: Any) -> None:
-        """Persist the live geometry. Never raises: closing must always succeed.
+        """Persist the live geometry on window close. Never raises.
 
-        0.2.41's core_api gate means storage.set may not even be registerable;
-        the try/except also covers a read-only store and a backend that refuses
-        to report geometry.
+        0.2.45: delegates to :class:`WindowStateManager.save`; the no-raise
+        contract (closing must always succeed, ``window=None`` / failing
+        geometry / read-only store all swallowed) is documented there.
         """
-        window = self.window
-        if window is None:
-            return
-        try:
-            state = {
-                "width": int(window.width),
-                "height": int(window.height),
-                "x": int(window.x),
-                "y": int(window.y),
-                "maximized": bool(getattr(window, "maximized", False)),
-            }
-            self.storage.set(WINDOW_STATE_KEY, state)
-        except Exception:
-            LOGGER.debug("FastHTML-Desktop 窗口状态保存失败", exc_info=True)
+        self._window_state_manager.save(self.window)
