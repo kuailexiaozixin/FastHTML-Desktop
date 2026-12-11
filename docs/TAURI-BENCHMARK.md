@@ -78,10 +78,29 @@
 >   能开第二个窗口却没法最小化它）；
 > - 0.2.51：per-window CSP 策略注册表（CSP 由全局一份细化到按窗口，
 >   未知 label 回落默认、不漏头）；
-> - 后续候选：多窗口的能力门控粒度（`core_api` 现为全局，可做 per-window）、
->   插件 `on_event` 事件集扩展（现 3 个事件，可加 minimized/restored/resized）。
+> - 0.2.52：per-window 能力门控（门控由全局一套细化到按窗口，per-window 条目
+>   取代全局集——唯一能「收窄」的语义；未装注册表的 bridge 行为不变）；
+> - 后续候选：插件 `on_event` 事件集扩展（现 3 个事件，可加
+>   minimized/restored/resized）。
 
 ## 3. 本轮对标记录
+
+### 0.2.52（2026-12-11）— 深化 G02/G04：per-window 能力门控
+
+**对标发现（深化项）**：Tauri 的 capability 文件是**按窗口**授予的；
+本框架 0.2.41/0.2.44 的能力门控是全局一套。多窗口注册表（0.2.49）已在，
+门控现在也能跟着分窗口。
+
+**本轮改动**：新增 `capabilities.py` 的 `CapabilityRegistry`（线程安全
+label→组集合表）；**per-window 条目 REPLACE 全局集**（唯一能「收窄」的语义，
+取并集永远只会放宽）；无条目 label 继承全局集（向后兼容）；
+`Bridge.call(..., window=label)` 增加门控，被收窄窗口返回
+`METHOD_NOT_FOUND`；**未装注册表的 bridge 行为逐字节不变**；
+`open_window()` **不自动收窄**——必须显式 `register()`。
+
+**判据**：`tests/test_per_window_capabilities.py` 18 条。
+**差距变化**：`gap_open` 仍为 0（深化项），能力门控由「全局一套」细化到
+「按窗口」。
 
 ### 0.2.51（2026-12-11）— 深化 G07：per-window CSP 策略注册表
 

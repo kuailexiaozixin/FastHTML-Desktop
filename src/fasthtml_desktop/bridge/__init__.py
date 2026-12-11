@@ -47,6 +47,10 @@ class Bridge:
         # keeps the historical single-window behaviour (a Bridge used standalone,
         # or by a test, emits to `_window` exactly as before).
         self._window_registry: Any = None
+        # 0.2.52: per-window capability gating. `None` means the global
+        # (constructor/`[capabilities]`) gate is the only gate — every
+        # pre-0.2.52 behaviour.
+        self._capability_registry: Any = None
 
     @property
     def methods(self) -> Mapping[str, Callable[..., Any]]:
@@ -64,6 +68,16 @@ class Bridge:
         resolves labels through the registry and ``None`` means the primary.
         """
         self._window_registry = registry
+
+    def set_capability_registry(self, registry: Any) -> None:
+        """Install the per-window capability registry (0.2.52).
+
+        Without it, capability gating is exactly the 0.2.41/0.2.44 global set —
+        every pre-0.2.52 behaviour. With it, ``call`` consults the effective
+        set for the call's target window and answers ``METHOD_NOT_FOUND``
+        for a method that window is not granted.
+        """
+        self._capability_registry = registry
 
     def register(self, name: str, handler: Callable[..., Any]) -> None:
         if name in self._methods:
@@ -109,9 +123,26 @@ class Bridge:
                 )
             raise ValueError("业务 API 没有使用 @api_method 注册任何方法")
 
-    def call(self, method: str, params: Any = None, request_id: Optional[str] = None) -> dict[str, Any]:
+    def call(self, method: str, params: Any = None, request_id: Optional[str] = None,
+             window: Optional[str] = None) -> dict[str, Any]:
+        """Invoke a registered RPC and return the JSON envelope.
+
+        0.2.52: ``window`` names the calling window's label; the per-window
+        capability registry decides whether *method* is granted for it and
+        answers ``METHOD_NOT_FOUND`` when not (the 0.2.41 contract). ``None``
+        (the default) is the single-window case: the global gate only, exactly
+        as before.
+        """
         request_id = request_id or uuid.uuid4().hex
         try:
+            # 0.2.52: per-window gate first — a method this window is not
+            # granted must be indistinguishable from an unregistered one.
+            if self._capability_registry is not None and window:
+                if not self._capability_registry.allows(method, window):
+                    raise BridgeError(
+                        "METHOD_NOT_FOUND",
+                        f"窗口 {window!r} 未被授予 API: {method}",
+                    )
             handler = self._methods.get(method)
             if handler is None:
                 raise BridgeError("METHOD_NOT_FOUND", f"未注册的 API: {method}")

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.52 — per-window 能力门控（Tauri 的 per-window capability 对齐，深化 G02/G04）（2026-12-11）
+
+**深化项**：0.2.41/0.2.44 的能力门控是**全局**的——一套组给整个应用。Tauri 的
+capability 文件是**按窗口**授予的：渲染不可信内容的二级窗口理当比主窗口拿得少，
+哪怕同一个二进制。多窗口注册表（0.2.49）已在，现在门控也能跟着分窗口。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/capabilities.py`：`CapabilityRegistry`
+  （线程安全 label→组集合表）——`register`/`unregister`/`labels`/`len`/
+  `contains`、`resolve(label)`、`allows(method, label)`；
+  **per-window 条目 REPLACE 全局集**（这是唯一能「收窄」授予的语义，取并集
+  永远只会放宽）；无条目的 label **继承全局集**（向后兼容）；
+- `bridge/__init__.py`：`call(method, params, request_id, window=None)` 增加
+  label 门控——窗口未被授予时返回 `METHOD_NOT_FOUND`（0.2.41 契约，被收窄的
+  窗口「根本看不到」该能力）；**未安装注册表的 bridge 行为逐字节不变**；
+- `application.py`：构造 `_capability_registry`（全局集取自
+  `core_api`/`[capabilities]` 的解析结果）并装到 bridge 上；
+  **`open_window()` 不会自动收窄**——必须显式 `register(label, groups)`。
+
+**测试**（`tests/test_per_window_capabilities.py` 18 条判据，RED→GREEN，
+变异自证）：注册表 12 条（全局 None=不限制、全局集限制一切、
+`set_global(None)` 还原、**per-window 取代全局**、只能收窄、空白 label 拒、
+未知 label 回落全局、unregister 两态、labels/len/contains、`allows` 按组前缀）；
+bridge 3 条（无注册表不变、被收窄窗口 `METHOD_NOT_FOUND`、不限制窗口全通）；
+Application 3 条（注册表已装、全局集与 `core_api` 一致、
+**「主窗口全开 + 二级窗口收窄到 storage」真实场景**、`open_window` 不自动收窄）。
+
+**过程如实记录**：一条断言先写错——我以为「无 label 的调用也受全局空集
+约束」，但正确契约是：**调用时的 per-window 检查只在有 label 时适用**，
+全局门控继续留在注册时（这正是让所有既有调用者逐字节不变的原因）。
+测试改为断言这个正确的向后兼容契约。
+
+全量：`779 passed, 2 skipped`（0.2.51 基线）→ 加 18 条后 `797 passed, 2 skipped`。
+
 ## 0.2.51 — per-window CSP 策略注册表（深化 G07；Tauri per-capability CSP 对齐）（2026-12-11）
 
 **深化项**：0.2.48 给**每个页面**都上了同一份 CSP。Tauri 的 capability 模型

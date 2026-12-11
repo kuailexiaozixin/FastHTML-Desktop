@@ -41,6 +41,10 @@ from . import runners as _runners
 # read-only alias for the registry's PRIMARY window, so single-window apps and
 # every pre-0.2.49 reader keep working unchanged.
 from .windows import PRIMARY_LABEL, WindowRegistry
+# 0.2.52: per-window capability gating (Tauri's per-window capabilities). The
+# global set comes from `core_api`/`[capabilities]`; per-window entries narrow
+# it. A bridge without a registry behaves exactly as 0.2.41/0.2.44.
+from .capabilities import CapabilityRegistry
 
 import fasthtml_desktop.plugin as plugin_module
 
@@ -182,6 +186,13 @@ class Application:
         # 0.2.50: the same registry lets the window.* API address windows by
         # label (an empty label still resolves to the primary).
         self.system.set_window_registry(self._windows)
+        # 0.2.52: and lets the capability gate narrow per window. The global
+        # set is the one resolved above from core_api / [capabilities]; a
+        # per-window entry REPLACES it for that label (the only way to narrow).
+        self._capability_registry: CapabilityRegistry = CapabilityRegistry(
+            None if self._core_api is None else frozenset(self._core_api)
+        )
+        self.bridge.set_capability_registry(self._capability_registry)
         # Vendored from PPX: application self-update via Bridge RPCs.
         self.application_updater = ApplicationUpdater(
             settings, lambda progress: self.bridge.emit("applicationUpdate.progress", progress)
