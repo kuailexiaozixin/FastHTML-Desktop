@@ -76,9 +76,26 @@
 > **深化既有能力的 Tauri 对齐**：
 > - 0.2.50：`window.*` API 按 label 寻址（补全 0.2.49 只做了一半的多窗口能力——
 >   能开第二个窗口却没法最小化它）；
-> - 后续候选：per-window CSP 表、多窗口的能力门控粒度、插件 `on_event` 事件集扩展。
+> - 0.2.51：per-window CSP 策略注册表（CSP 由全局一份细化到按窗口，
+>   未知 label 回落默认、不漏头）；
+> - 后续候选：多窗口的能力门控粒度（`core_api` 现为全局，可做 per-window）、
+>   插件 `on_event` 事件集扩展（现 3 个事件，可加 minimized/restored/resized）。
 
 ## 3. 本轮对标记录
+
+### 0.2.51（2026-12-11）— 深化 G07：per-window CSP 策略注册表
+
+**对标发现（深化项）**：0.2.48 给每个页面同一份 CSP；Tauri 的 capability
+模型能按窗口给不同策略（不可信二级窗口理应更严）。0.2.49 建好了多窗口
+注册表，CSP 现在也能跟着分窗口。
+
+**本轮改动**：新增 `per_window_csp.py` 的 `CspRegistry`（线程安全
+label→policy 表，与 `WindowRegistry` 同一套 label）；`resolve` 对未知 label
+**回落默认策略**（0.2.48 的「每个页面都带头」姿态不被破坏）。
+
+**判据**：`tests/test_per_window_csp.py` 16 条，含「主窗口宽松 + 二级窗口
+锁死 + 第三窗继承默认」的真实场景。
+**差距变化**：`gap_open` 仍为 0（深化项），CSP 由「全局一份」细化到「按窗口」。
 
 ### 0.2.50（2026-12-11）— G04 深化：`window.*` API 按 label 寻址
 

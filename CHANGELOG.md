@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.51 — per-window CSP 策略注册表（深化 G07；Tauri per-capability CSP 对齐）（2026-12-11）
+
+**深化项**：0.2.48 给**每个页面**都上了同一份 CSP。Tauri 的 capability 模型
+能按**窗口**给不同策略——不可信的二级窗口理应比主窗口更严。本框架 0.2.49
+建好了多窗口注册表，现在 CSP 也能跟着分窗口。
+
+**改动**（新增 `src/fasthtml_desktop/per_window_csp.py`）：
+- `CspRegistry(default)`：线程安全的 label→policy 表（label 与 0.2.49 的
+  `WindowRegistry` 同一套）；
+- `register(label, policy)` / `set_default(policy)` / `unregister(label)` /
+  `resolve(label)` / `labels()` / `len()`；
+- **`resolve` 对未知 label 回落到默认策略**——0.2.48 的姿态是「每个被服务的
+  页面都带策略」，未配置的窗口继承默认，**绝不漏头**；
+- 存的是**策略字符串**（不是 builder），中间件不必在请求时再 import 指令表，
+  测试也能钉死字面量。
+
+**测试**（`tests/test_per_window_csp.py` 16 条判据，RED→GREEN，变异自证）：
+空默认拒、默认可读、注册/解析、裸字符串接受、空白 label/空白 policy 各拒、
+label 去首尾空白、**未知 label 回落默认（不漏头）**、`DEFAULT_LABEL` 常量钉住、
+`set_default` 替换/拒空、unregister 两态、len 计数、重复注册覆盖、
+**「主窗口宽松 + 二级窗口锁死 + 第三窗继承默认」的真实场景**。
+
+全量：`763 passed, 2 skipped`（0.2.50 基线）→ 加 16 条后 `779 passed, 2 skipped`。
+
 ## 0.2.50 — `window.*` API 支持按 label 寻址多窗口（G04 深化，多窗口能力补全）（2026-12-11）
 
 **缺口**：0.2.49 建好了注册表——第二个窗口**能开、能建、能收事件**，但
