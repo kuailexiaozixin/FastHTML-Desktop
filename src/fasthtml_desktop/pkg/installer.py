@@ -111,6 +111,16 @@ def _windows(root: Path, settings: Settings) -> Path:
     iss = root / "build" / "cache" / "installer.iss"
     iss.parent.mkdir(parents=True, exist_ok=True)
 
+    # 0.2.39：打包前先校验图标/可执行文件在场。旧代码径直生成 ISS 并交给 ISCC，
+    # 缺 logo.ico 时安装程序要到 ISCC 阶段才以一句难懂的 "Cannot open file"
+    # 收场——而 create_spec() 对自家图标早有 `缺少打包图标` 的预检，两处口径不一致。
+    for _label, _path in (
+        ("应用可执行文件", executable),
+        ("Windows 图标", settings.asset_dir / "logo.ico"),
+    ):
+        if not _path.is_file():
+            raise PackagingError(f"缺少 {_label}: {_path}")
+
     def q(value: object) -> str:
         # 0.2.2：Inno Setup 预处理器里 & 是转义字符（& 后跟一字符会被吃掉），
         # 且 #define 字符串内 " 需双写。先转 & 再转 "（顺序不可反：先转 " 会引入
@@ -178,6 +188,11 @@ def _linux(root: Path, settings: Settings) -> Path:
     executable = root / "build" / settings.project.name
     if not executable.is_file():
         raise PackagingError(f"找不到 Linux 应用: {executable}")
+    # 0.2.39：与 _windows 同口径的图标预检——旧代码直到 dpkg 构建阶段才因缺
+    # logo.png 失败。与 _macos 的「缺少 DMG 资源」写法一致。
+    linux_icon = settings.asset_dir / "logo.png"
+    if not linux_icon.is_file():
+        raise PackagingError(f"缺少 Linux 图标: {linux_icon}")
     dpkg = shutil.which("dpkg-deb")
     if not dpkg:
         raise PackagingError("找不到 dpkg-deb，请先安装 dpkg-dev")

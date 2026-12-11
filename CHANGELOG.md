@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.39 — `_windows`/`_linux` 打包前预检资源（三条打包路径口径统一）（2026-12-11）
+
+**缺陷**：`create_spec()` 自 0.2.0 起就有 `缺少打包图标` 预检，`_macos` 有
+`缺少 DMG 资源`，但 **`_windows` 径直生成 ISS 交给 ISCC、`_linux` 只查可执行文件
+不查图标**。缺 `logo.ico`/`logo.png` 时安装程序要到工具链阶段才以一句难懂的
+`Cannot open file` 收场——同一框架的两层对「何时检查」口径不一致（已实测：
+ISS 里 `SetupIconFile` 指向一个不存在的文件）。
+
+**修复**：`_windows` 预检「应用可执行文件 + Windows 图标」，`_linux` 补图标预检，
+文案与 `_macos` 的 `缺少 ...` 写法一致。
+
+**测试**（`tests/test_packaging_resource_precheck.py` 5 条判据，RED→GREEN，变异自证）：
+Windows 缺图标、缺可执行文件各拒且消息点名；资源齐备时 ISS 照常生成（回归）；
+Linux 缺图标拒绝；Linux 资源齐备正常产出 DEBIAN 目录（回归）。
+
+**顺带修正**：`tests/test_packaging_security.py` 的 fixture 原本给的是**相对**
+`Path("assets")` —— 真实 `Settings.asset_dir` 由 `resolve()` 后的 project_root 拼出
+、永远是绝对路径，fixture 不符合实际。已改为真实形状并更新三个调用点。
+
+全量：`618 passed, 2 skipped`（0.2.38 基线）→ 加 5 条后 `623 passed, 2 skipped`。
+
 ## 0.2.38 — `identifier` 入参校验 + `name` 允许非 ASCII（0.2.38 两处真实缺陷）（2026-12-11）
 
 **缺陷 1：`identifier` 未校验 ⇒ Info.plist 畸形**

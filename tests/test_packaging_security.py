@@ -17,8 +17,12 @@ from fasthtml_desktop.desktop import entries
 from fasthtml_desktop.pkg.installer import PackagingError
 
 
-def _settings(name="Demo", description="desc"):
-    """Minimal Settings-like object for installer _windows/_linux (no TOML)."""
+def _settings(tmp_path, name="Demo", description="desc"):
+    """Minimal Settings-like object for installer _windows/_linux (no TOML).
+
+    asset_dir is ABSOLUTE, matching the real Settings: project_root is
+    resolve()d, so Settings.asset_dir is always an absolute path.
+    """
     class _Proj:
         pass
     p = _Proj()
@@ -33,7 +37,7 @@ def _settings(name="Demo", description="desc"):
         pass
     s = _S()
     s.project = p
-    s.asset_dir = Path("assets")
+    s.asset_dir = tmp_path / "assets"
     return s
 
 
@@ -63,7 +67,7 @@ def test_windows_iss_escapes_ampersand(tmp_path, monkeypatch):
                         lambda root, s, system=None: root / "build" / "out.exe")
 
     root = tmp_path
-    settings = _settings("App & More")
+    settings = _settings(tmp_path, "App & More")
     app_dir = root / "build" / "App & More"
     app_dir.mkdir(parents=True)
     (app_dir / "App & More.exe").write_bytes(b"MZ" + b"x" * 200)
@@ -81,7 +85,7 @@ def test_linux_rejects_newline_in_name(tmp_path, monkeypatch):
     """_linux must reject a name containing \\n (control file field breakage).
     The newline guard fires BEFORE the executable lookup, so no real file is needed."""
     import fasthtml_desktop.pkg.installer as inst
-    settings = _settings("Good")
+    settings = _settings(tmp_path, "Good")
     settings.project.name = "Bad\nName"
     monkeypatch.setattr(inst, "installer_path",
                         lambda root, s, system=None: root / "build" / "out.deb")
@@ -92,7 +96,7 @@ def test_linux_rejects_newline_in_name(tmp_path, monkeypatch):
 def test_linux_rejects_newline_in_description(tmp_path, monkeypatch):
     """_linux must reject a description containing \\n."""
     import fasthtml_desktop.pkg.installer as inst
-    settings = _settings("Good", "line1\nline2")
+    settings = _settings(tmp_path, "Good", "line1\nline2")
     build = tmp_path / "build"
     build.mkdir(parents=True, exist_ok=True)
     (build / "Good").write_bytes(b"#!/bin/sh\n")
