@@ -32,15 +32,24 @@ def _validate_entry_name(name: Any) -> str:
       and existence paths from ``name``, so ``"../../victim"`` became an
       **arbitrary-file unlink**.
 
-    Every function taking a ``name`` now routes through here: only letters,
-    digits, space, ``_``, ``.`` and ``-`` are allowed, with ``.``/``..``/empty
-    and control characters rejected. Legal display names ("My App") pass.
+    Every function taking a ``name`` now routes through here.
+
+    0.2.38 also widened the character set: the original `[A-Za-z0-9 _.-]+
+    allowlist` was ASCII-only, so a perfectly legal CJK app name (which
+    ``Settings.project.name`` accepts) was rejected at the entry step — an
+    inconsistency between two layers of the same framework. The rule is now a
+    DENYLIST matching Settings' own (0.2.0) contract plus the XML special set
+    that the macOS plist interpolation needs:
+
+      rejected: empty, ``.``/``..``, control chars,
+                and any of ``< > : " / \\ | ? * & '``
+                (path separators, Windows-reserved filenames, XML specials)
+      allowed: everything else printable, including non-ASCII (e.g. 我的应用)
     """
-    import re as _re
     text = str(name)
     if not text or text in (".", "..") or any(ord(c) < 32 for c in text) \
-            or not _re.fullmatch(r"[A-Za-z0-9 _\-.]+", text):
-        raise ValueError(f"桌面项名称非法（含路径穿越/控制字符）: {name!r}")
+            or any(c in text for c in "<>:\"/\\|?*&'"):
+        raise ValueError(f"桌面项名称非法（含路径穿越/控制字符/保留字符）: {name!r}")
     return text
 
 
@@ -65,9 +74,21 @@ def create_entry(
 
     0.2.2: *name* is validated against path traversal / control chars before any
     filesystem write — it is spliced into the entry filename on every platform,
-    so a value like ``../evil`` or ``a\0b`` would escape the entry directory.
+    so a value like ``../evil`` or ``a\\0b`` would escape the entry directory.
     """
     _validate_entry_name(name)
+    # 0.2.38: 校验 identifier —— 它被直接插进 Info.plist 的 XML 文本
+    # （<string>{bundle_id}</string>），不经任何转义。一个带 "&" 或 "<" 的
+    # identifier 会生成**格式错误的 plist**（"&y;" 被当成 XML 实体解析），
+    # macOS 随后读不出这个 bundle。0.2.0 只校验了 name，漏了这个参数。
+    _identifier = str(identifier)
+    if (not _identifier.strip() or any(ord(c) < 32 for c in _identifier)
+            or _identifier != _identifier.strip()
+            or any(c in _identifier for c in "&<>\"'/\\|")):
+        raise ValueError(
+            f"identifier 必须是非空、不含首尾空白且不含 XML 特殊字符"
+            f"（& < > \\\" ' / \\\\ |）的字符串，得到 {identifier!r}"
+        )
     system = platform.system()
     if system == "Linux":
         return _create_linux(name, command, icon=icon, comment=comment, categories=categories)

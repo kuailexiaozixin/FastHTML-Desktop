@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.38 — `identifier` 入参校验 + `name` 允许非 ASCII（0.2.38 两处真实缺陷）（2026-12-11）
+
+**缺陷 1：`identifier` 未校验 ⇒ Info.plist 畸形**
+
+`create_entry(..., identifier=...)` 把 `identifier` 原样插进 Info.plist 的 XML
+文本（`<string>{identifier}.{slug}</string>`），**不经任何转义**。0.2.0 只加了参数、
+没校验。带 `&` 或 `<` 的 identifier 会生成**格式错误的 plist**（`&y;` 被当成 XML
+实体解析），macOS 随后读不出这个 bundle。另 `../evil` 这类穿越值也没被拒。
+
+**修复**：入口校验 `identifier`——非空、无首尾空白、无控制字符、不含
+`& < > " ' / \ |`。
+
+**缺陷 2（本轮自查发现的既有问题）：`name` 白名单是 ASCII-only**
+
+0.2.2 的 `[A-Za-z0-9 _\-.]+` 把**合法中文应用名**也拒了——而
+`Settings.project.name` 明确允许非 ASCII（0.2.0 只拒 `< > : " / \ | ? *`
+与控制字符）。于是「脚手架建得出中文名的项目，却在 `create_entry` 处失败」——
+同一框架两层之间自相矛盾。
+
+**修复**：`_validate_entry_name` 改为与 Settings 同口径的**黑名单**——只拒
+空 / `.` / `..` / 控制字符 / `< > : " / \ | ? * & '`（路径分隔符、Windows 保留
+字符、XML 特殊字符），其余可打印字符（含中日韩等非 ASCII）放行。因为 `&<>"'`
+仍在拒绝集里，plist 插值天然安全。
+
+**测试**（`tests/test_macos_bundle_identifier.py` 14 条判据，RED→GREEN，变异自证）：
+9 种坏 identifier（含 `&`/`<`/引号/穿越/空白/控制字符）各拒且**不写 bundle**；
+合法 identifier 生成**可解析的 plist**（`ET.fromstring`）且含命名空间化 id；
+默认 identifier 不变（回归）；**中文显示名的 plist 可解析且含中文 id**（回归）；
+0.2.2 的 name 校验仍先生效（回归）。
+
+全量：`604 passed, 2 skipped`（0.2.37 基线）→ 加 14 条后 `618 passed, 2 skipped`。
+
 ## 0.2.37 — MCP 读写工具不再改写行尾（0.2.23 同型缺陷的工具路径）（2026-12-11）
 
 **缺陷**：`mcp_tools/filesystem.py` 的 `write_file`/`edit_file` 用默认
