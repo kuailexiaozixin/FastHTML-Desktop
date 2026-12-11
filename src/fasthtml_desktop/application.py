@@ -179,6 +179,9 @@ class Application:
             self.storage
         )
         self.system = SystemService(settings, lambda: self._windows.primary)
+        # 0.2.50: the same registry lets the window.* API address windows by
+        # label (an empty label still resolves to the primary).
+        self.system.set_window_registry(self._windows)
         # Vendored from PPX: application self-update via Bridge RPCs.
         self.application_updater = ApplicationUpdater(
             settings, lambda progress: self.bridge.emit("applicationUpdate.progress", progress)

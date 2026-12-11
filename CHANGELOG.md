@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.50 — `window.*` API 支持按 label 寻址多窗口（G04 深化，多窗口能力补全）（2026-12-11）
+
+**缺口**：0.2.49 建好了注册表——第二个窗口**能开、能建、能收事件**，但
+`window.*` 六个方法（minimize/maximize/restore/toggleFullscreen/close）加
+`getState` **仍然只碰主窗口**：能打开第二个窗口却没法最小化它。多窗口能力
+只做了一半。
+
+**改动**（`services/system.py`）：
+- 六个窗口方法 + `getState` 增加可选 `window` 参数：
+  `window.minimize` → 主窗口（**逐字节不变**）；
+  `window.minimize(window="w2")` → 那个窗口；
+- 空 label 解析到 primary（历史行为）；**未知 label 抛
+  `INVALID_PARAMS` 且列出可用窗口**（不可解析的调用目标是调用方错误，
+  静默丢弃比响亮失败更糟——0.2.35 教训）；
+- 未装注册表的独立 `SystemService` 只有主窗口，任何非空 label 一律拒绝；
+- **三个对话框保持 primary-only**：对话框本质上对打开它的窗口是模态的，
+  而 JS 调用方无从命名——签名不新增 `window`。
+
+**测试**（`tests/test_window_api_labels.py` 16 条判据，RED→GREEN，变异自证）：
+空 label 命中 primary（兼容）；label 精确命中第二窗且**不碰主窗**；四个
+动作 + close + getState 逐个接受 label；**primary 也可按自己的 label 寻址**；
+未知 label → `INVALID_PARAMS` 且**错误里列出可用窗口**；无注册表时拒绝
+label 但 primary 仍可用；**真实 RPC 路径**（`bridge.call("window.minimize",
+{"window": "second"})`）与未知 label 走 `INVALID_PARAMS` 而非 `INTERNAL_ERROR`；
+三个对话框签名不许有 `window`（结构判据，防「顺手也给对话框加了」）。
+
+全量：`747 passed, 2 skipped`（0.2.49 基线）→ 加 16 条后 `763 passed, 2 skipped`。
+
 ## 0.2.49 — 多窗口注册表（对标 Tauri 多窗口架构，关闭 G04，架构层清零）（2026-12-11）
 
 **架构层对标**：Tauri 是多窗口设计的（`WebviewWindowBuilder` 按 label 寻址）；

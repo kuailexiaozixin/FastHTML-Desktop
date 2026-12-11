@@ -44,6 +44,9 @@ class SystemService:
     def __init__(self, settings: Settings, window: Callable[[], Any]) -> None:
         self.settings = settings
         self._window = window
+        # 0.2.50: absent until Application installs it; while None, only the
+        # primary window is addressable (the pre-0.2.49 behaviour).
+        self._window_registry: Any = None
 
     def get_app_info(self) -> dict[str, str]:
         return {
@@ -161,28 +164,54 @@ class SystemService:
         result = self._require_window().create_file_dialog(dialog_type=webview.FOLDER_DIALOG, directory=directory)
         return str(result[0]) if isinstance(result, (tuple, list)) and result else str(result or "")
 
-    def get_window_state(self) -> dict[str, Any]:
-        window = self._require_window()
-        return {"x": int(window.x), "y": int(window.y), "width": int(window.width),
-                "height": int(window.height), "onTop": bool(window.on_top)}
+    def get_window_state(self, window: str = "") -> dict[str, Any]:
+        target = self._resolve_window(window)
+        return {"x": int(target.x), "y": int(target.y), "width": int(target.width),
+                "height": int(target.height), "onTop": bool(target.on_top)}
 
-    def minimize_window(self) -> bool:
-        self._require_window().minimize(); return True
+    def minimize_window(self, window: str = "") -> bool:
+        self._resolve_window(window).minimize(); return True
 
-    def maximize_window(self) -> bool:
-        self._require_window().maximize(); return True
+    def maximize_window(self, window: str = "") -> bool:
+        self._resolve_window(window).maximize(); return True
 
-    def restore_window(self) -> bool:
-        self._require_window().restore(); return True
+    def restore_window(self, window: str = "") -> bool:
+        self._resolve_window(window).restore(); return True
 
-    def toggle_fullscreen(self) -> bool:
-        self._require_window().toggle_fullscreen(); return True
+    def toggle_fullscreen(self, window: str = "") -> bool:
+        self._resolve_window(window).toggle_fullscreen(); return True
 
-    def close_window(self) -> bool:
-        self._require_window().destroy(); return True
+    def close_window(self, window: str = "") -> bool:
+        self._resolve_window(window).destroy(); return True
 
     def _require_window(self) -> Any:
         window = self._window()
         if window is None:
             raise BridgeError("WINDOW_NOT_READY", "窗口尚未创建")
         return window
+
+    def _resolve_window(self, label: str = "") -> Any:
+        """Resolve a window by label, defaulting to the primary (0.2.50, G04 deepening).
+
+        * an empty label -> the primary window, which is the historical
+          single-window behaviour every existing caller relies on;
+        * a label that names no window -> ``INVALID_PARAMS`` (an unresolvable
+          target is a caller error, not a silent no-op: the 0.2.35 lesson —
+          a dropped parameter is worse than a loud failure);
+        * when the window registry is absent, only the primary exists and any
+          non-empty label is refused.
+        """
+        if not label:
+            return self._require_window()
+        registry = getattr(self, "_window_registry", None)
+        target = registry.resolve(label) if registry is not None else None
+        if target is None:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"未知的窗口 label: {label!r}；可用窗口：{list(registry.labels()) if registry is not None else []}",
+            )
+        return target
+
+    def set_window_registry(self, registry: Any) -> None:
+        """Install the multi-window registry so window methods can address by label."""
+        self._window_registry = registry
