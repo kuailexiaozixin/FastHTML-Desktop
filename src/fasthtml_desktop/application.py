@@ -37,6 +37,10 @@ from . import lifecycle as _lifecycle
 # 0.2.47: run/serve moved to runners.py (god-object split G05 slice 3/3);
 # Application.run / serve / _start_server are now one-line delegates.
 from . import runners as _runners
+# 0.2.49: multi-window registry (Tauri parity, G04). `self.window` is now a
+# read-only alias for the registry's PRIMARY window, so single-window apps and
+# every pre-0.2.49 reader keep working unchanged.
+from .windows import PRIMARY_LABEL, WindowRegistry
 
 import fasthtml_desktop.plugin as plugin_module
 
@@ -114,7 +118,17 @@ class Application:
         self.settings = settings
         self.asgi_app = asgi_app
         self.bridge = Bridge()
-        self.window: Any = None
+        # 0.2.49: the multi-window registry (G04). `self.window` is kept as a
+        # property alias for the PRIMARY window below, so pre-0.2.49 readers
+        # (and every existing app) keep working; new code can address extra
+        # windows by label through open_window().
+        # NOTE: no `self.window = None` here — `window` is now a property whose
+        # setter needs `_windows`, and an empty registry already reads None.
+        self._windows: WindowRegistry = WindowRegistry()
+        # 0.2.49: let the bridge route events by window label (multi-window, G04).
+        # `emit()` without a label still resolves to the primary — the
+        # historical single-window behaviour.
+        self.bridge.set_window_registry(self._windows)
         # 0.2.43: plugins are validated BEFORE any core API is registered, so a
         # malformed plugin cannot leave a half-built application behind.
         self._plugins: list[Any] = []
@@ -164,7 +178,7 @@ class Application:
         self._window_state_manager: WindowStateManager = _window_state.create_manager(
             self.storage
         )
-        self.system = SystemService(settings, lambda: self.window)
+        self.system = SystemService(settings, lambda: self._windows.primary)
         # Vendored from PPX: application self-update via Bridge RPCs.
         self.application_updater = ApplicationUpdater(
             settings, lambda progress: self.bridge.emit("applicationUpdate.progress", progress)
@@ -176,6 +190,39 @@ class Application:
         # (gated by the same capability mechanism) and run its setup hook.
         self._register_plugin_api()
         self._emit_lifecycle("startup")
+
+    # --- window (0.2.49 multi-window, G04) -----------------------------------
+    # `self.window` used to be a plain attribute; it is now a property aliasing
+    # the registry's PRIMARY window. Assignment (app.window = w) sets the
+    # primary, which is exactly what the pre-0.2.49 runners.py does and what
+    # existing apps/tests rely on.
+
+    @property
+    def window(self) -> Any:
+        return self._windows.primary
+
+    @window.setter
+    def window(self, value: Any) -> None:
+        if value is None:
+            primary = self._windows.primary_label
+            if primary is not None:
+                self._windows.remove(primary)
+            return
+        primary = self._windows.primary_label
+        if primary is not None and self._windows.get(primary) is value:
+            return
+        self._windows.add(value, label=PRIMARY_LABEL, primary=True)
+
+    def open_window(self, handle: Any, *, label: str = "") -> str:
+        """Register an ADDITIONAL window and return its label (0.2.49, G04).
+
+        The handle is opaque (``webview.create_window(...)``'s return value);
+        registered windows are addressable by ``window.<cmd>(window="<label>")``
+        and receive events via ``bridge.emit(event, data, window="<label>")``.
+        Windows opened before the primary exist (empty primary) become it
+        automatically — the same contract the single-window flow relies on.
+        """
+        return self._windows.add(handle, label=label)
 
     @classmethod
     def from_config(cls, path: Union[str, Path] = "forge.toml", asgi_app: Any = None) -> "Application":

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.2.49 — 多窗口注册表（对标 Tauri 多窗口架构，关闭 G04，架构层清零）（2026-12-11）
+
+**架构层对标**：Tauri 是多窗口设计的（`WebviewWindowBuilder` 按 label 寻址）；
+本框架此前是**严格单窗口**——`Application.window` 单槽、`SystemService` 经
+provider lambda 认「那个窗口」、`Bridge` 单 `_window` 派发事件。这是架构层
+最后一个开放差距。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/windows.py`：`WindowRegistry`（线程安全的
+  label→handle 表）——自动 mint label（`w1`/`w2`…）、拒重复 label、首窗即
+  primary、`primary=True` 可改指、**primary 还有别的窗口时拒绝移除**（否则
+  所有 `app.window` 读者会悬空）、`resolve(label)` 解析（空=primary）；
+- `application.py`：`self.window` 从单槽改为 **property 别名**（读=primary、
+  写=`app.window = w` 设 primary，**预 0.2.49 的习语逐字不变**），新增
+  `open_window(handle, label=...)` 注册额外窗口；`SystemService` 的 provider
+  lambda 改认 `self._windows.primary`；
+- `bridge/__init__.py`：`emit(event, data, *, window=None)` 增加 label 路由，
+  `None` 仍走 primary（历史行为）；`set_window_registry` 安装路由表，
+  **未安装时 bridge 保持单窗口行为**（独立使用/测试场景不变）。
+
+**测试**（`tests/test_multi_window_registry.py` 21 条判据，RED→GREEN，
+变异自证）：注册表 11 条（首窗即 primary、空 label 自动 mint、空白 label 拒、
+重复 label 拒、显式 label、`resolve` 三态、primary 改指、**删非 primary 行/删
+primary 拒/删最后一个 primary 行**）；Application 集成 5 条（`app.window` 别名
+读写、设 None 清空、`open_window` 不改 primary、先开窗即成 primary、
+`SystemService` 认 primary）；emit 路由 5 条（默认只发 primary、带 label 精确
+路由、未知 label 静默丢弃、**独立 bridge 无注册表时保持单窗口**、
+`PRIMARY_LABEL` 常量钉住）。
+
+**兼容性**：`app.window = w` 与 `app.window` 读的语义逐字节不变 → 全部既有
+726 条判据零改动仍全绿（这是本无量级的设计约束，也是本次「关闭架构层最后
+一项」的前提）。
+
+全量：`726 passed, 2 skipped`（0.2.48 基线）→ 加 21 条后 `747 passed, 2 skipped`。
+
 ## 0.2.48 — CSP 注入（对标 Tauri 默认安全策略，关闭 G07）（2026-12-11）
 
 **对准内膜**：Tauri 对它加载的每个窗口都带默认 Content-Security-Policy；

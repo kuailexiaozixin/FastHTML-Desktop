@@ -43,6 +43,10 @@ class Bridge:
     def __init__(self) -> None:
         self._methods: dict[str, Callable[..., Any]] = {}
         self._window: Any = None
+        # 0.2.49: multi-window routing. `None` disables the registry path and
+        # keeps the historical single-window behaviour (a Bridge used standalone,
+        # or by a test, emits to `_window` exactly as before).
+        self._window_registry: Any = None
 
     @property
     def methods(self) -> Mapping[str, Callable[..., Any]]:
@@ -51,6 +55,15 @@ class Bridge:
 
     def set_window(self, window: Any) -> None:
         self._window = window
+
+    def set_window_registry(self, registry: Any) -> None:
+        """Install the multi-window registry (0.2.49, G04).
+
+        Without this the bridge stays single-window: ``emit`` targets
+        ``_window``, preserving every pre-0.2.49 behaviour. With it, ``emit``
+        resolves labels through the registry and ``None`` means the primary.
+        """
+        self._window_registry = registry
 
     def register(self, name: str, handler: Callable[..., Any]) -> None:
         if name in self._methods:
@@ -128,8 +141,13 @@ class Bridge:
             LOGGER.exception("FastHTML-Desktop Python API 执行失败: method=%s requestId=%s", method, request_id)
             return self._failure("INTERNAL_ERROR", "Python API 执行失败", request_id)
 
-    def emit(self, event: str, data: Any) -> None:
+    def emit(self, event: str, data: Any, *, window: str | None = None) -> None:
         """Deliver a server-side event to the page's ``__forgeDispatch`` listener.
+
+        0.2.49: ``window`` names a specific window label (see
+        :class:`fasthtml_desktop.windows.WindowRegistry`); ``None`` (the
+        default) resolves to the primary window, which is the historical
+        single-window behaviour.
 
         Fire-and-forget: returns ``None`` and never raises. Two failure modes
         used to escape to the caller before 0.2.14:
@@ -147,13 +165,18 @@ class Bridge:
 
         Both are now logged and dropped: an event that cannot be delivered
         must not kill the emitter.
+
+        0.2.49: ``window`` names a specific window label (0.2.43's registry);
+        ``None`` keeps resolving to the primary, which is the historical
+        behaviour every existing caller relies on.
         """
-        if self._window is None:
+        target = self._window_registry.resolve(window) if self._window_registry else self._window
+        if target is None:
             return
         try:
             event_json = json.dumps(event)
             data_json = json.dumps(data, allow_nan=False)
-            self._window.evaluate_js(
+            target.evaluate_js(
                 f"if (typeof window.__forgeDispatch === 'function') window.__forgeDispatch({event_json}, {data_json})"
             )
         except (TypeError, ValueError) as exc:

@@ -31,7 +31,7 @@
 | G01 | **无插件/扩展系统**——加能力必须改框架核心 | `tauri-plugin-*` crate 体系 | **关闭** | 0.2.43 | `plugin.py` + `Application(plugins=...)`，命名空间=能力组；`test_plugin_system.py` 17 判据 |
 | G02 | IPC 能力全量无条件暴露（与 G01 同源） | Capability 门控 | **关闭** | 0.2.41 | `core_api` 参数 + 未知组拒绝；`test_core_api_capability.py` 11 判据 |
 | G03 | 无生命周期钩子机制（硬编码 `_on_shown`） | 插件 `setup/on_event` | **关闭** | 0.2.43 | `startup`/`shown`/`closing` 转发给插件 `on_event`，异常不进 GUI 循环 |
-| G04 | 单窗口（`self.window` 唯一） | 多窗口管理 | **开放** | — | 架构改造面较大，需单独立项（涉及 instance_lock/几何持久化的多实例化） |
+| G04 | 单窗口（`self.window` 单槽） | 多窗口管理（按 label 寻址） | **关闭** | 0.2.49 | `windows.py` 的 `WindowRegistry` + `app.window` 属性别名（预 0.2.49 习语逐字不变）+ `open_window()` + `emit(..., window=label)` 路由；`test_multi_window_registry.py` 21 判据 |
 | G05 | 上帝对象：`application.py` 承担 8 种职责（生命周期+服务+窗口+几何+API+门控+存储+更新器） | 关注点分离的 crate 分层 | **进行中** | 0.2.47 切片 3/3 | 三片全部落地：窗口状态（0.2.45，393→332）+ 核心 API 注册表/生命周期分发（0.2.46，332→313）+ run/serve 装配（0.2.47，313→**279** 行）；`application.py` 收敛为纯编排层；余下 `build_asgi`（ASGI/服务层）与多窗体事件路由待下一片；`test_runners_module.py` 7 判据 + 结构判据锁 |
 
 ### 2B. 模块层（子系统差距）
@@ -64,13 +64,40 @@
 | G24 | 核心方法签名绑定失败诊断不可操作 | **关闭** | 0.2.34 | 构造需参数类给 actionable 报错；`test_register_api_diagnostics.py` |
 | G25 | 存储初始化失败杀死 GUI 事件回调 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` |
 
-**当前统计**：`gap_open = 1`（仅剩 G04 多窗口；G10 托盘经 0.2.43 插件系统即可增量落地）；
-`gap_closed = 27`。
+**当前统计**：`gap_open = 0`，`gap_closed = 28`。
 
-> 收口策略：架构层（2A）→ 模块层（2B）→ 功能点层（2C）逐层降序推进；
-> 功能点层已大量清零，架构层仅剩多窗口（G04，需单独立项）。
+> **架构层清零**（0.2.49）：G01 扩展点、G02 能力门控、G03 生命周期钩子、
+> G04 多窗口、G05 关注点分离（三片切片 + application.py 393→279 行）全部收口。
+> 模块层 G06 能力文件化、G07 CSP、G08 存储隔离、G09 窗口状态也全部收口；
+> G10 系统托盘经 0.2.43 的插件系统即可增量落地，不再需要改框架核心。
+> 功能点层（2C）15 项早已全部清零。
+>
+> 下一步不再是「补差距」，而是**深化既有能力的 Tauri 对齐**：CSP 的
+> per-window 能力表、多窗口的能力门控粒度、插件的 `on_event` 事件集扩展。
 
 ## 3. 本轮对标记录
+
+### 0.2.49（2026-12-11）— 关闭 G04：多窗口注册表（架构层清零）
+
+**对标发现（架构层，原标「需单独立项」）**：探明改造面后发现边界比预想
+清晰——单窗口假设只碰 4 处，且 `SystemService` 早已吃 provider lambda、
+`Bridge.set_window` 早已是接缝。Tauri 的多窗口按 label 寻址。
+
+**本轮改动**：
+- 新增 `windows.py`：`WindowRegistry`（线程安全 label→handle 表）——自动
+  mint label、拒重复/空白 label、首窗即 primary、`primary=True` 改指、
+  **primary 还有别窗时拒绝移除**（防 `app.window` 读者悬空）；
+- `app.window` 改为 **property 别名**（读=primary、写=设 primary），
+  **预 0.2.49 习语逐字不变**；新增 `open_window(handle, label=...)`；
+- `emit(event, data, *, window=None)` 增加 label 路由，`None` 仍走 primary；
+  bridge 未装注册表时保持单窗口行为。
+
+**兼容性**：`app.window = w` / `app.window` 语义逐字节不变 → 既有 726 条
+判据零改动仍全绿（这是本无量级的设计约束，也是能一次关掉架构层最后一项
+的前提）。
+
+**判据**：`tests/test_multi_window_registry.py` 21 条。
+**差距变化**：`gap_closed 27 → 28`（G04），**`gap_open 1 → 0`——架构层清零**。
 
 ### 0.2.48（2026-12-11）— 关闭 G07：CSP 注入
 
