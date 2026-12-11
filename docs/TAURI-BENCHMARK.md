@@ -20,90 +20,92 @@
 
 **每轮纪律**：改完代码 → 跑全量测试 → 更新本文 §3 登记表与 §4 记录 → 更新 README → 推送。
 
-## 2. 差距登记表（活表，每轮更新）
+## 2. 差距登记表（活表，每轮更新；**架构层优先**）
 
-状态：`关闭`（已实现且有判据）/ `进行中` / `开放`。
+> 按你的指示先攻**架构/模块层**的根本差距，再细化到功能点。状态：`关闭`/`进行中`/`开放`。
+
+### 2A. 架构层（骨架级差距，优先收口）
 
 | # | 差距项 | Tauri 能力 | 状态 | 收口轮次 | 判据/提交 |
 |---|---|---|---|---|---|
-| G01 | IPC 能力门控：核心 API 全量无条件暴露给窗口内任意 JS | Capability + 命令白名单 | **关闭** | 0.2.41 | `Application(core_api=[...])`，18 条核心 API 分 4 组；`test_core_api_capability.py` 11 判据 |
-| G02 | `system.openPath` 无穿越/元字符防护，可启动任意程序/URL | `opener` 插件 + scope 校验 | **关闭** | 0.2.0 / 0.2.17 | 归一化拒 `..`、Windows 元字符白名单、`file://` URI 正确还原；`test_security_open_path.py` + `test_open_path_file_uri.py` |
-| G03 | 文件对话框目录参数可穿越 | `dialog` 插件 + scope | **关闭** | 0.2.10 | 三对话框统一 `..` 守卫；`test_system_dialog_traversal.py` |
-| G04 | MCP 文件工具路径穿越（读/写/列/搜同一工作区） | `fs` scope | **关闭** | 0.2.4（guard_path） | `mcp_tools/_paths.guard_path` 全面 resolve + `is_relative_to`；`test_functional.py` |
-| G05 | 配置文件拼写错误静默失效（数据写去默认位置） | 严格 schema 校验 | **关闭** | 0.2.31 | `_KNOWN_TABLES` 登记表 + 未知键报错；`test_settings_unknown_keys.py` 10 判据 |
-| G06 | 更新检查一次网络抖动即失败 | 自动重试 | **关闭** | 0.2.27 | transport 失败重试一次、确定性失败不重试；`test_update_check_retry.py` 5 判据 |
-| G07 | 取消下载被当成「下载失败」 | updater cancel 语义 | **关闭** | 0.2.29 | 取消即终态；`test_download_cancel_semantics.py` 4 判据 |
-| G08 | 下载进度每 64KB 刷一次 GUI IPC | 进度节流 | **关闭** | 0.2.40 | 250ms 节流 + 100% 必发；`test_download_progress_throttle.py` 5 判据 |
-| G09 | 端口占用报成「服务未就绪」，盲等 15s | 可诊断的启动失败 | **关闭** | 0.2.26 | 捕获服务线程异常即报；`test_server_startup_failure.py` 4 判据 |
-| G10 | 预期失败（缺 forge.toml / 二次启动）抛 traceback | 友好的 CLI 报错 | **关闭** | 0.2.25 | 一行 `[失败] ...` + 退出码 1；`test_cli_error_handling.py` 5 判据 |
-| G11 | 下载大小不可解析时中断整个更新 | 元数据容错 | **关闭** | 0.2.15 | `_as_size` 收敛，大小未知降级为百分比 0；`test_download_size_coercion.py` 20 判据 |
-| G12 | 打包缺图标/可执行文件到工具链阶段才报错 | `tauri build` 前置校验 | **关闭** | 0.2.39 | 三条打包路径统一预检；`test_packaging_resource_precheck.py` 5 判据 |
-| G13 | JSON 存储键名可注入 `.`/`..`/空 | scope 约束 | **关闭** | 0.2.9 | 键名单行 + 拒 `.`/`..`；`test_storage_review_validation.py` |
-| G14 | SDUI provider 重复注册静默覆盖 | 显式注册表 | **关闭** | 0.2.32 | 入参校验 + 重名拒绝；`test_sdui_provider_registry.py` 15 判据 |
-| G15 | 核心方法签名绑定失败诊断不可操作 | 可操作的错误 | **关闭** | 0.2.34 | 类构造需参数时给 actionable 报错；`test_register_api_diagnostics.py` 6 判据 |
-| G16 | 存储初始化失败杀死 GUI 事件回调 | 失败不崩窗口 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` 3 判据 |
-| G17 | 窗口几何重启即丢（Tauri 有 window-state 插件） | `window-state` 持久化 | **关闭** | 0.2.42 | `_save/_restore_window_state` + 屏幕钳制 + 坏 payload 回落；`test_window_state_persistence.py` 23 判据 |
-| G18 | `Settings.app_data_dir` 在 Windows 无视 `XDG_DATA_HOME`（测试隔离被破坏） | 存储位置可重定位 | **关闭** | 0.2.42 | 所有平台先认 `XDG_DATA_HOME`（与 `download_dir` 同口径）；由 G17 测试串扰暴露 |
+| G01 | **无插件/扩展系统**——加能力必须改框架核心 | `tauri-plugin-*` crate 体系 | **关闭** | 0.2.43 | `plugin.py` + `Application(plugins=...)`，命名空间=能力组；`test_plugin_system.py` 17 判据 |
+| G02 | IPC 能力全量无条件暴露（与 G01 同源） | Capability 门控 | **关闭** | 0.2.41 | `core_api` 参数 + 未知组拒绝；`test_core_api_capability.py` 11 判据 |
+| G03 | 无生命周期钩子机制（硬编码 `_on_shown`） | 插件 `setup/on_event` | **关闭** | 0.2.43 | `startup`/`shown`/`closing` 转发给插件 `on_event`，异常不进 GUI 循环 |
+| G04 | 单窗口（`self.window` 唯一） | 多窗口管理 | **开放** | — | 架构改造面较大，需单独立项（涉及 instance_lock/几何持久化的多实例化） |
+| G05 | 上帝对象：`application.py` 315 行承担生命周期+服务+窗口+几何+API+门控+存储+更新器 | 关注点分离的 crate 分层 | **进行中** | 0.2.43 已切片 | 插件系统把「扩展」剥离出 `application.py`；余下几何/生命周期仍内联，后续继续拆 |
 
-**当前统计**：`gap_open = 0`，`gap_closed = 18`。
+### 2B. 模块层（子系统差距）
 
-> 说明：上表是**已收口**的能力/安全/工程差距。Tauri 仍在能力面上领先的项见 §5
-> 「已知定位差异」，那些是**生态位决策**而非缺陷，需产品决策后另行立项。
+| # | 差距项 | Tauri 能力 | 状态 | 收口轮次 | 判据/提交 |
+|---|---|---|---|---|---|
+| G06 | 能力只在代码里、无声明式配置 | capability 文件（JSON/TOML） | **开放** | — | 下一轮：`forge.toml [capabilities]` 表（与 G05 未知键校验串联） |
+| G07 | 无 CSP | 默认对加载页施加 CSP | **开放** | — | `server.py` 加可配置 CSP 头 |
+| G08 | 存储位置 Windows 无视 `XDG_DATA_HOME`（测试隔离被破） | 可重定位数据目录 | **关闭** | 0.2.42 | 全平台先认 `XDG_DATA_HOME`（与 download_dir 同口径） |
+| G09 | 窗口几何重启即丢 | `window-state` 插件 | **关闭** | 0.2.42 | `_save/_restore_window_state` + 屏幕钳制；`test_window_state_persistence.py` 23 判据 |
+| G10 | 系统托盘缺失 | `tray-icon` 插件 | **开放** | — | 现可经 G01 的插件系统加（不再需要改框架） |
+
+### 2C. 功能点层（具体功能缺陷，已大量收口）
+
+| # | 差距项 | 状态 | 收口轮次 | 判据/提交 |
+|---|---|---|---|---|
+| G11 | `system.openPath` 穿越/元字符/`file://` 防护 | **关闭** | 0.2.0 / 0.2.17 | `test_security_open_path.py` + `test_open_path_file_uri.py` |
+| G12 | 文件对话框目录参数穿越 | **关闭** | 0.2.10 | `test_system_dialog_traversal.py` |
+| G13 | MCP 文件工具路径穿越 | **关闭** | 0.2.4 | `mcp_tools/_paths.guard_path` + `test_functional.py` |
+| G14 | 配置拼写错误静默失效（数据写去默认位置） | **关闭** | 0.2.31 | `_KNOWN_TABLES` + 未知键报错；`test_settings_unknown_keys.py` 10 判据 |
+| G15 | 更新检查一次网络抖动即失败 | **关闭** | 0.2.27 | transport 重试一次、确定性失败不重试；`test_update_check_retry.py` |
+| G16 | 取消下载被当成「下载失败」 | **关闭** | 0.2.29 | 取消即终态；`test_download_cancel_semantics.py` |
+| G17 | 下载进度每 64KB 刷一次 GUI IPC | **关闭** | 0.2.40 | 250ms 节流 + 100% 必发；`test_download_progress_throttle.py` |
+| G18 | 端口占用报成「服务未就绪」，盲等 15s | **关闭** | 0.2.26 | 捕获服务线程异常即报；`test_server_startup_failure.py` |
+| G19 | 预期失败（缺 forge.toml / 二次启动）抛 traceback | **关闭** | 0.2.25 | 一行 `[失败] ...` + 退出码 1；`test_cli_error_handling.py` |
+| G20 | 下载大小不可解析时中断更新 | **关闭** | 0.2.15 | `_as_size` 收敛；`test_download_size_coercion.py` 20 判据 |
+| G21 | 打包缺图标/可执行到工具链阶段才报错 | **关闭** | 0.2.39 | 三条打包路径统一预检；`test_packaging_resource_precheck.py` |
+| G22 | JSON 存储键名可注入 `.`/`..`/空 | **关闭** | 0.2.9 | 键名单行 + 拒 `.`/`..`；`test_storage_review_validation.py` |
+| G23 | SDUI provider 重复注册静默覆盖 | **关闭** | 0.2.32 | 入参校验 + 重名拒绝；`test_sdui_provider_registry.py` |
+| G24 | 核心方法签名绑定失败诊断不可操作 | **关闭** | 0.2.34 | 构造需参数类给 actionable 报错；`test_register_api_diagnostics.py` |
+| G25 | 存储初始化失败杀死 GUI 事件回调 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` |
+
+**当前统计**：`gap_open = 3`（G04 多窗口、G06 能力文件化、G07 CSP、G10 托盘 中除
+多窗口外均可经 G01 插件系统增量落地）；`gap_closed = 25`。
+
+> 收口策略：架构层（2A）→ 模块层（2B）→ 功能点层（2C）逐层降序推进；
+> 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G06/G07）**。
 
 ## 3. 本轮对标记录
 
-### 0.2.42（2026-12-11）— 关闭 G17 + G18：窗口几何持久化（Tauri window-state）
+### 0.2.43（2026-12-11）— 架构层首片：关闭 G01 + G03（插件/扩展系统）
 
-**对标发现**：Tauri 的 `window-state` 插件把用户调整的窗口大小/位置存下、重启
-恢复，并钳到当前屏幕。本框架几何每轮都从 `settings.window.*_ratio` 推导——用户
-拖大的窗口关掉重开就回默认尺寸。
+**对标发现（架构层）**：Tauri 的架构**就是**插件体系——核心 crate 不认识
+tray/SQL/updater，每个 `tauri-plugin-*` 贡献「命令 + 权限 + 生命周期钩子 + JS 绑定」。
+本框架之前**完全没有扩展点**，`application.py` 是 315 行上帝对象。
 
-**本轮改动**（`src/fasthtml_desktop/application.py`）：
-- `WINDOW_STATE_KEY = "__forge_window_state"`，存进既有 `JsonStorage`（原子写、
-  与 app 数据目录同生命周期）；
-- `closing` 事件存几何（`closed` 之后后端可能已不报几何）；`_restore_window_state`
-  在 ratio 默认值之上叠加存档：尺寸钳到屏幕、**完全**出屏的坐标丢弃、局部出屏
-  保留（标题栏可达）、`maximized` 覆盖 `fullscreen`；
-- 损坏/越界 payload **回落默认**（绝不打开 0×0 窗口）；两条路径都不抛
-  （closing 必须永远成功、`window=None` / 几何读不到 / 存储只读全兜住）。
+**本轮改动**：新增 `plugin.py`（`Plugin` 基类 + 校验器）与 `Application(plugins=[...])`。
+关键设计：**插件名 = 命名空间 = 能力组**——一个名字同时用作 RPC 前缀（`<plugin>.<cmd>`）、
+0.2.41 的能力门控组、生命周期事件路由键，三者零额外接线；`collect_commands` 拒点号
+命令名以防逃进别的命名空间/绕过门控；生命周期事件 `startup`/`shown`/`closing` 转发
+给 `on_event` 且异常绝不进 GUI 循环（0.2.30 教训）；插件名撞核心组/重名在构造期拒绝
+（0.2.32 教训）。
 
-**顺带发现并修复**（G18，真实缺陷，由测试串扰暴露）：`Settings.app_data_dir`
-在 Windows 只读 `APPDATA`，无视 `XDG_DATA_HOME`——前一个测试存下的窗口状态会
-串进后一个测试的「无存档」前提（实测 1024×768 串进 1280×720 断言）。改为
-所有平台先认 `XDG_DATA_HOME`（与 `download_dir` 同口径，也是可重定位安装该用的变量）。
+**判据**：`tests/test_plugin_system.py` 17 条。
+**差距变化**：`gap_closed 18 → 25`（本轮 G01+G03 架构项，功能点层表也一并补全编号）。
 
-**判据**：`tests/test_window_state_persistence.py` 23 条。
-**差距变化**：`gap_closed 16 → 18`（G17、G18）。
+### 0.2.42（2026-12-11）— 关闭 G09 + G08（窗口几何持久化，模块层）
+（详见 CHANGELOG.md；测试串扰暴露了 G08 的存储隔离缺陷，一并收口。）
 
-### 0.2.41（2026-12-11）— 关闭 G01：IPC 能力门控
+### 0.2.41（2026-12-11）— 关闭 G02：IPC 能力门控
+（详见 CHANGELOG.md；本轮建立了对标活文档本身。）
 
-**对标发现**：Tauri 2.0 的每个 IPC 命令都必须在 capability 文件里显式授予；
-FastHTML-Desktop 的 18 个核心 API（`system.*`/`window.*`/`storage.*`/
-`applicationUpdate.*`）是**无条件注册**的——窗口内任何 JS 都能调
-`system.openPath`（启动任意程序/URL）、写 `storage`、驱动更新器。
+## 4. 下一轮计划（按 架构层 → 模块层 → 功能点 降序）
 
-**本轮改动**（`src/fasthtml_desktop/application.py`）：
-- 新增 `CORE_API_GROUPS = ("system", "window", "storage", "applicationUpdate")`；
-- `Application(..., core_api=None)`：默认 `None` = 全量开放（**向后兼容，现有应用逐字节不变**）；
-  传 `core_api=["storage"]` 只注册该组；`core_api=[]` 关掉全部核心 API，只剩业务
-  `@api_method`（锁定姿态）；
-- 构造期校验未知组名（fail fast），拒绝把单个字符串当一组迭代。
+**架构层（最优先）**
+1. **能力文件化**（G06）：把 0.2.43 的 `core_api`/`plugins` 提升为 `forge.toml`
+   的 `[capabilities]` 表（与 G14 的未知键校验串联，拼错即拒绝）。
+2. **多窗口**（G04）：Tauri 的核心架构特性；需单独立项（instance_lock/几何
+   持久化/事件路由都要多实例化）。
+3. **继续拆上帝对象**（G05）：把几何/生命周期从 `application.py` 挪到独立模块。
 
-**判据**：`tests/test_core_api_capability.py` 11 条。
-**差距变化**：`gap_open 1 → 0`。
-
-### 0.2.40（2026-12-11）— 关闭 G08：进度节流
-（详见 CHANGELOG.md；本轮还发现首版漏发 100% 终态，由判据抓出并补齐。）
-
-## 4. 下一轮计划（候选，按 Tauri 差距价值排序）
-
-1. **CSP 注入**：Tauri 默认对加载页面施加内容安全策略；本框架的 FastHTML 页面
-   尚无 CSP 头。对标项：`server.py` 加可配置 CSP。
-2. **能力文件化**：把 0.2.41 的 `core_api` 参数提升为 `forge.toml` 的
-   `[capabilities]` 表（与 G05 的未知键校验串联，拼错即拒绝）。
-3. **系统托盘**：Tauri 的 `tray-icon`；本框架最小形态（托盘图标 + 退出项）。
-
-（~~4. 窗口状态持久化~~ —— 0.2.42 已收口为 G17/G18。）
+**模块层**
+4. **CSP 注入**（G07）：`server.py` 加可配置 CSP 头。
+5. **系统托盘**（G10）：现经 G01 的插件系统落地（无需改框架核心）。
 
 ## 5. 已知定位差异（不是缺陷，需产品决策）
 

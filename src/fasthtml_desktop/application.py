@@ -18,11 +18,14 @@ from typing import Any, Union
 from . import server
 from .bridge import Bridge, JavascriptAPI
 from .instance import InstanceLock
+from .plugin import Plugin, collect_commands, validate_plugin
 from .services import SystemService
 from .settings import Settings
 from .storage import JsonStorage
 from .desktop import runtime_bridge
 from .update import ApplicationUpdater
+
+import fasthtml_desktop.plugin as plugin_module
 
 LOGGER = logging.getLogger(__name__)
 
@@ -98,19 +101,40 @@ class Application:
         asgi_app: Any = None,
         *,
         core_api: Any = None,
+        plugins: Any = None,
     ) -> None:
         self.settings = settings
         self.asgi_app = asgi_app
         self.bridge = Bridge()
         self.window: Any = None
+        # 0.2.43: plugins are validated BEFORE any core API is registered, so a
+        # malformed plugin cannot leave a half-built application behind.
+        self._plugins: list[Any] = []
+        self._plugin_names: dict[str, Any] = {}
+        _plugin_list = list(plugins) if plugins else []
+        for plugin in _plugin_list:
+            namespace = plugin_module.validate_plugin(plugin)
+            if namespace in self._plugin_names:
+                raise ValueError(
+                    f"插件命名空间重复: {namespace!r}（同名的两个插件会把命令混进"
+                    "同一个能力组，已拒绝）"
+                )
+            if namespace in CORE_API_GROUPS:
+                raise ValueError(
+                    f"插件名 {namespace!r} 与核心能力组同名，请换个名字"
+                )
+            self._plugin_names[namespace] = plugin
+            self._plugins.append(plugin)
         # 0.2.41: validate the capability set at construction (fail fast),
         # rather than letting a typo silently disable nothing.
         if core_api is not None:
             allowed = frozenset(str(g).strip() for g in core_api)
-            unknown = sorted(allowed - set(CORE_API_GROUPS))
+            known = set(CORE_API_GROUPS) | set(self._plugin_names)
+            unknown = sorted(allowed - known)
             if unknown:
                 raise ValueError(
-                    f"未知 core_api 能力组 {unknown}；可用组：{list(CORE_API_GROUPS)}"
+                    f"未知 core_api 能力组 {unknown}；可用组："
+                    f"{sorted(known)}"
                 )
             self._core_api: set[str] | None = set(allowed)
         else:
@@ -125,6 +149,10 @@ class Application:
         self._server_thread: threading.Thread | None = None
         self._port = settings.development.port
         self._register_core_api()
+        # 0.2.43: let each plugin contribute commands under its own namespace
+        # (gated by the same capability mechanism) and run its setup hook.
+        self._register_plugin_api()
+        self._emit_lifecycle("startup")
 
     @classmethod
     def from_config(cls, path: Union[str, Path] = "forge.toml", asgi_app: Any = None) -> "Application":
@@ -162,6 +190,51 @@ class Application:
             if self._core_api is not None and name.split(".", 1)[0] not in self._core_api:
                 continue
             self.bridge.register(name, handler)
+
+    def _register_plugin_api(self) -> None:
+        """Register every plugin's commands under its namespaced capability group.
+
+        0.2.43: this is the extension point that was missing — third-party code
+        can now add an RPC surface without editing the framework. Gating is the
+        SAME mechanism as the core API (0.2.41): the plugin name is simply one
+        more capability group, so ``core_api=["storage", "tray"]`` enables the
+        core storage group plus the ``tray`` plugin and nothing else.
+        """
+        for plugin in self._plugins:
+            namespace = plugin_module.validate_plugin(plugin)
+            plugin.setup(self)
+            if self._core_api is not None and namespace not in self._core_api:
+                continue
+            for name, handler in plugin_module.collect_commands(plugin).items():
+                # A duplicate here means a plugin claims a name the framework
+                # already owns; Bridge.register raises with the name in it.
+                self.bridge.register(name, handler)
+
+    def _emit_lifecycle(self, event: str, *args: Any) -> None:
+        """Forward a lifecycle event to every plugin. Never raises.
+
+        ``shown``/``closing`` run inside pywebview's event dispatch, so a plugin
+        exception must not reach the GUI loop (the 0.2.30 lesson). ``startup``
+        also does not raise: construction has already succeeded and a plugin's
+        post-setup nit should not make the app unlaunchable — it is logged.
+        """
+        for plugin in self._plugins:
+            try:
+                plugin.on_event(event, *args)
+            except Exception:
+                LOGGER.exception(
+                    "插件 %r 在 %s 事件中失败（已忽略）", getattr(plugin, "name", plugin), event
+                )
+
+    @property
+    def plugins(self) -> tuple[Any, ...]:
+        """The registered plugins, in registration order (read-only view)."""
+        return tuple(self._plugins)
+
+    @property
+    def plugin_names(self) -> tuple[str, ...]:
+        """The registered plugin namespaces, in registration order."""
+        return tuple(self._plugin_names)
 
     # --- ASGI / server: delegated to server.py (separation of concerns) -----------
 
@@ -221,12 +294,14 @@ class Application:
             )
             self.bridge.set_window(self.window)
             self.window.events.shown += self._on_shown
+            self.window.events.shown += lambda *_: self._emit_lifecycle("shown")
             # 0.2.42: save the geometry as the user leaves it. `closing` is the
             # right hook: the window is still readable there; after `closed` the
             # backend may no longer report geometry.
             _closing = getattr(self.window.events, "closing", None)
             if _closing is not None:
                 _closing += self._save_window_state
+                _closing += lambda *_: self._emit_lifecycle("closing")
             # Host-side build-change reload (wesktop runtime_bridge)
             runtime_bridge.install_focus_poll(
                 self.window, f"http://127.0.0.1:{self._port}/__forge/version"

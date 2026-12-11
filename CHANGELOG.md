@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.2.43 — 插件/扩展系统（Tauri 插件体系对齐，架构层首片）（2026-12-11）
+
+**架构层对标**：Tauri 的架构骨架是**插件系统**——核心 crate 不认识 tray/SQL/
+updater，每个 `tauri-plugin-*` 贡献「命令 + 权限 + 生命周期钩子 + JS 绑定」。
+本框架之前**完全没有扩展点**：`application.py`（315 行）是上帝对象，加一个能力
+就得改 `_register_core_api` 的字典字面量；0.2.41 的能力门控只能描述**内建**组；
+生命周期工作硬编码在一个 `_on_shown` 回调里。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/plugin.py`：`Plugin` 基类（`name` / `commands()` /
+  `setup(app)` / `on_event(event, *args)`）+ `validate_plugin` / `collect_commands`
+  两个校验器（坏插件在构造期就报错，不给「第一次调用时才炸」的余地，0.2.32 教训）。
+- `Application(..., plugins=[...])`：
+  - 插件名 = **命名空间 = 能力组**（三重复用：RPC 前缀、能力门控组、事件路由键）；
+  - 命令按 `<plugin>.<cmd>` 注册；`collect_commands` 拒点号命令名（防逃进别的
+    命名空间 / 绕过门控）；
+  - `core_api` 校验的已知组 = 核心组 ∪ 插件名，**同一机制同时门控核心与插件**；
+  - 生命周期事件 `startup`（构造末）、`shown` / `closing`（窗口事件）转发给每个
+    插件的 `on_event`，异常**绝不**冒进 GUI 事件循环（0.2.30 教训，记日志）。
+- 插件名与核心组撞名（`system`/`window`/`storage`/`applicationUpdate`）直接拒；
+  同名插件也拒（0.2.32 教训）。
+- 公开 API：`fasthtml_desktop.Plugin`。
+
+**测试**（`tests/test_plugin_system.py` 17 条判据，RED→GREEN，变异自证）：
+命名空间化、插件即能力组（门控/放行/全关三态）、多插件互不串、`startup` 顺序
+（先 `setup` 后事件）、`setup` 拿到 app 实例、坏事件不崩、6 种坏名各拒、重名拒、
+撞核心组拒、点号命令拒、非可调用命令拒、commands 必须映射、只读视图
+（`plugins` / `plugin_names`）。
+
+**对标文档同步重排**：`docs/TAURI-BENCHMARK.md` 差距表改为**架构层 → 模块层 →
+功能点层**三层（G01–G08 架构、G09–G20 模块/功能），本轮收口 **G01**（扩展点），
+下一轮计划改为「架构层剩余差距优先」。
+
+全量：`662 passed, 2 skipped`（0.2.42 基线）→ 加 17 条后 `679 passed, 2 skipped`。
+
 ## 0.2.42 — 窗口几何持久化（Tauri window-state 对齐，关闭 G17）+ 存储隔离修复（2026-12-11）
 
 **对标缺口（G17）**：几何每轮都从 `settings.window.*_ratio` 推导，用户调整过的

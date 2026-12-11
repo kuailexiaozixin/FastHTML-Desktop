@@ -97,6 +97,34 @@ Failures that a user can act on (missing `forge.toml`, a single-instance app alr
 running, a missing packaging asset) are reported as one actionable `[失败] …` line with
 a non-zero exit code, not a traceback.
 
+## Extensibility: the plugin system (对标 Tauri)
+
+Like Tauri's `tauri-plugin-*` crates, capabilities are extensible — no framework
+edit required. A plugin owns a namespace that doubles as its **RPC prefix** and
+its **capability group**, so it's gated by the same `core_api` mechanism as the
+built-in APIs:
+
+```python
+from fasthtml_desktop import Application, Plugin
+
+class Tray(Plugin):
+    name = "tray"                      # namespace == capability group
+    def commands(self):
+        return {"toggle": self.toggle}
+    def on_event(self, event, *args):
+        if event == "closing":
+            self.remember_visibility()
+
+app = Application(settings, plugins=[Tray()], core_api=["storage", "tray"])
+# → tray.toggle is registered AND gated; the two events `closing`/`shown`
+#   reach Tray.on_event automatically.
+```
+
+Built-in capability groups: `system`, `window`, `storage`, `applicationUpdate`.
+A plugin can never squat one of those names or register a dotted command name
+(it owns exactly one namespace). Your own `@api_method` methods are never gated:
+they are your app's contract.
+
 ## Security: capability-gated IPC (对标 Tauri)
 
 Like Tauri 2.0's capability files, the core API is gated by default-off-when-unspecified:
