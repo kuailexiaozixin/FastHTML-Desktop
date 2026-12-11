@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fasthtml-desktop"
-version = "0.2.53"
+version = "0.2.54"
 description = "A lean Python desktop application framework: PyWebView + FastHTML/FastAPI + FastMCP + PyInstaller"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,7 +31,10 @@ dependencies = [
 [project.optional-dependencies]
 ui = ["python-fasthtml>=0.12"]
 mcp = ["fastmcp>=2.0"]
-all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0"]
+# 0.2.54: Ed25519 provenance for update artifacts (Tauri updater parity).
+# Only needed when `[applicationUpdate] publicKey` is set in forge.toml.
+signing = ["cryptography>=42.0"]
+all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0", "cryptography>=42.0"]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]

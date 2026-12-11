@@ -1,5 +1,37 @@
 # Changelog
 
+# Changelog
+
+## 0.2.54 — 更新制品 Ed25519 签名（收口生态位差异 §5 的信任模型项）（2026-12-11）
+
+**生态位差异对标**：Tauri 的更新器要求每个制品都由**应用内置公钥对应的私钥**
+签名，未签名/错签一律拒绝安装。本框架此前只验下载字节的 SHA-256——那能证明
+**传输完整性**，却证明不了**发布者身份**：发布渠道被污染时，SHA-256 与制品来自
+同一处。这是 §5 里少数可闭环的信任模型差距。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/update/signing.py`：`generate_keypair()` /
+  `sign(priv, message)` / `verify(pub, message, signature_hex)` / `is_available()`。
+  `verify` **一律返回 bool 不抛**（调用方契约是「验不过就拒绝」，不是「告诉
+  我为啥畸形」）；密钥长度错误、签名非 hex 都返回 False；
+  `cryptography` 缺失时报的错**点名 signing extra**，不是裸 ModuleNotFoundError；
+- `settings.py`：`[applicationUpdate] publicKey`（base64 32 字节，默认空）；
+  登记进 `_KNOWN_TABLES`（0.2.31 未知键校验自动覆盖）；
+- `application_update.py`：`publicKey` 非空时，发布**必须**附带
+  `<artifact>.sig` 资源，下载后**安装前**验签——不过则拒绝并删除已下载文件；
+  无 `.sig` 且配了公钥 → 直接拒绝下载；`publicKey` 为空时行为与 0.2.54 之前
+  **逐字节相同**（不强迫任何应用为继续更新而引入签名）；
+- `pyproject.toml`：新增 `signing` optional extra（`cryptography>=42.0`），
+  并入 `all`。
+
+**测试**（`tests/test_signed_updates.py` 15 条判据，RED→GREEN，变异自证）：
+密钥对往返、坏签名/坏密钥/畸形输入全返 False（不抛）、`is_available` 与真实
+import 一致、缺 crypto 时点名 extra；配置默认空/读取并去空白/登记表同步；
+`.sig` 必须恰好是 `<artifact>.sig` 同名兄弟（不猜）；无 URL 拒绝；
+**端到端**：真签名放行且保留制品、篡改制品拒签、不可解析签名拒。
+
+全量：`805 passed, 2 skipped`（0.2.53 baseline）→ 加 15 条后 `820 passed, 2 skipped`。
+
 ## 0.2.53 — 插件生命周期事件集扩充到窗口事件（G03 深化，对标文档深化清单收尾）（2026-12-11）
 
 **深化项**：插件 `on_event` 此前只有 3 个**应用**事件（`startup`/`shown`/

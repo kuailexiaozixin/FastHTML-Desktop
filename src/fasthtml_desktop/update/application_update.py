@@ -133,6 +133,16 @@ class ApplicationUpdater:
         if self.sha256_from_digest(digest) is None:
             return {"code": -2, "msg": "安装包缺少有效的 SHA-256，已拒绝下载"}
         path = self.settings.download_dir / name
+        # 0.2.54: Ed25519 provenance. When `[applicationUpdate] publicKey` is
+        # configured, the release MUST publish a sibling `<artifact>.sig` asset
+        # and the downloaded bytes must verify against it — BEFORE any install.
+        # This is Tauri's trust model: integrity (SHA-256) plus PROVENANCE
+        # (the publisher's signature), so a compromised release channel cannot
+        # push an artifact even though its SHA-256 would come from the same
+        # place. Absent the key, behaviour is the pre-0.2.54 SHA-256 check.
+        signature_asset = self._select_signature_asset(name, checked.get("assets", []))
+        if signature_asset is None and self._signing_required():
+            return {"code": -2, "msg": f"安装包缺少签名文件 {name}.sig，已拒绝下载（发布者必须签名）"}
         # 0.2.29：取消是终态，不是失败。旧循环把「取消更新」当成一次失败——
         # result["msg"] != "连接超时" 且 status=False ⇒ 直接返回
         # 「下载程序包失败: 取消更新」。用户主动取消却收到「下载失败」，
@@ -148,9 +158,63 @@ class ApplicationUpdater:
                 return {"code": -2, "msg": "取消更新"}
             if result["msg"] != "连接超时":
                 if result["status"]:
+                    if signature_asset is not None:
+                        bad = self._verify_signature(path, signature_asset)
+                        if bad:
+                            self._remove(path)
+                            return {"code": -2, "msg": bad}
                     return {"code": 0, "msg": "下载程序包成功", "downloadPath": str(path)}
                 return {"code": -2, "msg": "下载程序包失败: " + result["msg"]}
         return {"code": -2, "msg": "下载程序包失败: 连接超时"}
+
+    # --- 0.2.54: Ed25519 provenance (Tauri updater parity) --------------------
+
+    def _signing_required(self) -> bool:
+        """Whether this app requires signed artifacts (a public key is set)."""
+        return bool(str(getattr(self.settings.application_update, "public_key", "") or "").strip())
+
+    def _select_signature_asset(self, name: str, assets: Any) -> Optional[dict[str, Any]]:
+        """The `<artifact>.sig` asset on the release, or None when absent.
+
+        Only an EXACT sibling match counts: ``app.exe`` → ``app.exe.sig``. A
+        differently-named signature is refused rather than guessed at.
+        """
+        if not isinstance(assets, list):
+            return None
+        wanted = f"{name}.sig"
+        for asset in assets:
+            if isinstance(asset, dict) and str(asset.get("name") or "") == wanted:
+                return asset
+        return None
+
+    def _verify_signature(self, artifact: Path, signature_asset: dict[str, Any]) -> Optional[str]:
+        """Verify *artifact* against the release's ``.sig`` asset.
+
+        Returns ``None`` on success, or an actionable refusal message. The
+        signature file itself is downloaded over the SAME channel, so this is
+        provenance (the publisher's key), not a substitute for the SHA-256
+        integrity check that already ran in ``_download``.
+        """
+        from . import signing
+
+        sig_url = str(signature_asset.get("browser_download_url") or "")
+        if not sig_url:
+            return "签名资源缺少 browser_download_url"
+        try:
+            signature_hex = self._download_signature(sig_url)
+        except Exception as exc:
+            return f"签名文件下载失败: {exc}"
+        public_key = str(getattr(self.settings.application_update, "public_key", "") or "").strip()
+        if not signing.verify(public_key, artifact.read_bytes(), signature_hex):
+            return "安装包签名校验失败（发布者私钥未签署该制品）"
+        return None
+
+    def _download_signature(self, url: str) -> str:
+        """Fetch one `.sig` asset's text. Isolated so tests can stub it."""
+        response = httpx.get(url, timeout=httpx.Timeout(15.0, connect=5.0),
+                             follow_redirects=True)
+        response.raise_for_status()
+        return response.text.strip()
 
     def cancel(self) -> bool:
         self._cancelled.set()

@@ -54,7 +54,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "development": frozenset({"port"}),
     "storage": frozenset({"filename"}),
     "application": frozenset({"singleInstance"}),
-    "applicationUpdate": frozenset({"enabled", "releaseUrl"}),
+    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey"}),
     "compatibility": frozenset({"pythonApi", "javascriptApi", "dataSchema"}),
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
@@ -168,6 +168,11 @@ class StorageSettings:
 class ApplicationUpdateSettings:
     enabled: bool = True
     release_url: str = ""
+    # 0.2.54: the Ed25519 PUBLIC key (base64, 32 bytes) that signs update
+    # artifacts. Empty (the default) keeps the SHA-256-only behaviour, so no app
+    # is forced to adopt signing to keep updating. Tauri's updater requires a
+    # key; here it is opt-in, and the private half lives in release CI.
+    public_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -361,7 +366,11 @@ class Settings:
                 single_instance=_boolean(application.get("singleInstance", True), "application.singleInstance")),
             application_update=ApplicationUpdateSettings(
                 enabled=_boolean(updates.get("enabled", True), "applicationUpdate.enabled"),
-                release_url=str(updates.get("releaseUrl", ""))),
+                release_url=str(updates.get("releaseUrl", "")),
+                # 0.2.54: Ed25519 public key for signed update artifacts.
+                # Whitespace/tabs are stripped (config files get pasted with
+                # wrapping newlines); anything else is rejected by the downloader.
+                public_key=str(updates.get("publicKey", "")).strip()),
             compatibility=CompatibilitySettings(
                 python_api=_required_text(compatibility, "pythonApi", "[compatibility]"),
                 javascript_api=_required_text(compatibility, "javascriptApi", "[compatibility]"),
