@@ -32,7 +32,7 @@
 | G02 | IPC 能力全量无条件暴露（与 G01 同源） | Capability 门控 | **关闭** | 0.2.41 | `core_api` 参数 + 未知组拒绝；`test_core_api_capability.py` 11 判据 |
 | G03 | 无生命周期钩子机制（硬编码 `_on_shown`） | 插件 `setup/on_event` | **关闭** | 0.2.43 | `startup`/`shown`/`closing` 转发给插件 `on_event`，异常不进 GUI 循环 |
 | G04 | 单窗口（`self.window` 唯一） | 多窗口管理 | **开放** | — | 架构改造面较大，需单独立项（涉及 instance_lock/几何持久化的多实例化） |
-| G05 | 上帝对象：`application.py` 承担 8 种职责（生命周期+服务+窗口+几何+API+门控+存储+更新器） | 关注点分离的 crate 分层 | **进行中** | 0.2.46 切片 2/3 | 窗口状态（0.2.45，393→332）+ 核心 API 注册表与生命周期分发（0.2.46，332→**296** 行）已抽到独立模块；余下 ASGI/服务层与事件路由待切；`test_core_api_and_lifecycle_modules.py` 12 判据 + 结构判据锁 |
+| G05 | 上帝对象：`application.py` 承担 8 种职责（生命周期+服务+窗口+几何+API+门控+存储+更新器） | 关注点分离的 crate 分层 | **进行中** | 0.2.47 切片 3/3 | 三片全部落地：窗口状态（0.2.45，393→332）+ 核心 API 注册表/生命周期分发（0.2.46，332→313）+ run/serve 装配（0.2.47，313→**279** 行）；`application.py` 收敛为纯编排层；余下 `build_asgi`（ASGI/服务层）与多窗体事件路由待下一片；`test_runners_module.py` 7 判据 + 结构判据锁 |
 
 ### 2B. 模块层（子系统差距）
 
@@ -71,6 +71,29 @@ G06 本轮已收口）；`gap_closed = 26`。
 > 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G07/G10）**。
 
 ## 3. 本轮对标记录
+
+### 0.2.47（2026-12-11）— G05 上帝对象拆分：切片 3/3（run/serve 装配抽到独立模块）
+
+**对标发现（架构层）**：Tauri 的「应用生命周期」crate 独立于核心；
+本框架 `application.py` 仍拖着 `run()` 的 ~50 行装配体。本轮把
+`run` / `serve` / `_start_server` 全部切出，是 G05 的最后一刀。
+
+**本轮改动**（纯搬移）：
+- 新增 `runners.py`：`start_server_background(app)` / `serve_forever(app)` /
+  `create_window(app, webview, *, dev, chrome, icon)`；
+- `application.py` 的 `run` / `serve` / `_start_server` 退成**一行委托**；
+  **单实例 acquire/release 仍留在 `run`**（必须跨整个 run 周期，搬走会破契约，
+  专门判据锁住）。
+
+**行数变化**：`application.py` **313 → 279**（−34），`runners.py` 94 行。
+`application.py` 至此只剩「构造 → 配置 → 委托 run」的编排层。
+**判据**：`tests/test_runners_module.py` 7 条，含两条**结构判据**锁住
+「逻辑真搬走了」（`run` 体不再有 `build_window_kwargs`/`WEBKIT_`/`webview.start`/
+`install_focus_poll`；`create_window` 走 0.2.45/0.2.46 的委托而非重新内联）。
+既有全量零改动仍全绿（纯搬移的回归锁）。
+
+**差距变化**：G05 进行中 2/3 → 3/3（三片切片全部落地，`application.py`
+从 393 行降到 279 行；余下 `build_asgi` ASGI 缓存与多窗体事件路由待下一轮）。
 
 ### 0.2.46（2026-12-11）— G05 上帝对象拆分：切片 2/3（核心 API 注册表 + 生命周期分发）
 

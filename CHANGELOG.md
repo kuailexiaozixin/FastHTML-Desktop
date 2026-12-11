@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.2.47 — 拆上帝对象：run/serve 装配抽到独立模块（G05 切片 3/3，`application.py` 收敛到纯编排层）（2026-12-11）
+
+**架构层对标**：Tauri 的 crate 分层里「应用生命周期」是独立 crate；
+本框架的 `application.py` 还拖着 `run()` 的 ~50 行装配体（Linux env、单实例
+acquire/release、屏幕比例→窗口 kwargs、0.2.42 窗口状态覆盖、`create_window`、
+`shown`/`closing` 事件挂载、focus-poll 安装、`webview.start`）外加
+`serve()` / `_start_server()`。本轮把三者全部切出，是 G05 的最后一刀。
+
+**改动**（**纯搬移，行为零变化**）：
+- 新增 `src/fasthtml_desktop/runners.py`：
+  - `start_server_background(app)` — 守护线程起 uvicorn；
+  - `serve_forever(app)` — 无头 ASGI 模式；
+  - `create_window(app, webview, *, dev, chrome, icon)` — 完整窗口装配。
+- `application.py` 里 `run` / `serve` / `_start_server` 退成**一行委托**；
+  **单实例 acquire/release 仍留在 `run`**（必须跨整个 run 周期，搬走会破契约——
+  专门判据锁住）。
+
+**行数变化**：`application.py` 313 → **279**（−34），新增 `runners.py` 94 行
+（含文档串，实际逻辑约 60 行）。`application.py` 至此只剩「构造 → 配置 →
+委托 run」的编排层。
+
+**测试**（`tests/test_runners_module.py` 7 条判据，RED→GREEN，变异自证）：
+`run` 体不再含窗口装配（`_runners.create_window` 必在、`build_window_kwargs`/
+`WEBKIT_`/`webview.start`/`install_focus_poll` 必不在）；`serve` /
+`_start_server` 是薄委托；**单实例 acquire/release 仍留在 `run`**；
+`runners` 三个公开函数可调用；`create_window` 签名锁定（app + webview +
+dev/chrome/icon 关键字）；`create_window` 走 `Application` 的 0.2.45/0.2.46
+委托（`_restore/_save_window_state` / `_emit_lifecycle`），且**没有把已搬走的
+逻辑又内联回去**（结构判据）。
+既有全量零改动仍全绿（纯搬移的回归锁）。
+
+全量：`709 passed, 2 skipped`（0.2.46 基线）→ 加 7 条后 `716 passed, 2 skipped`。
+
 ## 0.2.46 — 拆上帝对象：核心 API 注册表 + 生命周期分发抽到独立模块（G05 切片 2/3）（2026-12-11）
 
 **架构层对标**：Tauri 的 crate 分层把 **IPC 分发器** 与 **事件总线** 各自独立；

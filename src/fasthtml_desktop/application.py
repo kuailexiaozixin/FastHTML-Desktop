@@ -34,6 +34,9 @@ from .window_state import WindowStateManager, WINDOW_STATE_KEY
 # delegates; the logic is in core_api.py / lifecycle.py.
 from . import core_api as _core_api
 from . import lifecycle as _lifecycle
+# 0.2.47: run/serve moved to runners.py (god-object split G05 slice 3/3);
+# Application.run / serve / _start_server are now one-line delegates.
+from . import runners as _runners
 
 import fasthtml_desktop.plugin as plugin_module
 
@@ -244,71 +247,33 @@ class Application:
         return self.asgi_app
 
     def _start_server(self) -> None:
-        """Start uvicorn in a daemon thread and wait for readiness."""
-        url = f"http://127.0.0.1:{self._port}{server.HEALTH_PATH}"
-        self._server_thread = server.start_background(
-            self.build_asgi(), port=self._port, health_url=url
-        )
+        """Start uvicorn in a daemon thread and wait for readiness.
+
+        0.2.47: a thin delegate to runners.start_server_background; the
+        URL / thread bookkeeping moved out of the application object.
+        """
+        _runners.start_server_background(self)
 
     # --- run ----------------------------------------------------------------
 
     def run(self, *, dev: bool = False, chrome: Any = None, icon: str | None = None) -> None:
-        if platform.system() == "Linux" and self.settings.window.software_rendering:
-            os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
-            os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-
+        # 0.2.47: the whole window-assembly body moved to runners.create_window;
+        # Application.run keeps only the single-instance acquire/release that
+        # must span the entire run, plus the delegate call.
         import webview
-
         if self.settings.application.single_instance:
             self.instance_lock.acquire()
-
         try:
-            self._start_server()
-            screen = webview.screens[0]
-            width = int(screen.width * self.settings.window.width_ratio)
-            height = int(screen.height * self.settings.window.height_ratio)
-            window_kw = build_window_kwargs(
-                width, height,
-                chrome=chrome,
-                min_size=(int(width * self.settings.window.min_width_ratio),
-                          int(height * self.settings.window.min_height_ratio)),
-            )
-            # WindowSettings (PPX-derived) stays authoritative for the flags it owns.
-            window_kw["resizable"] = self.settings.window.resizable
-            window_kw["fullscreen"] = self.settings.window.fullscreen
-            window_kw["on_top"] = self.settings.window.always_on_top
-            window_kw["confirm_close"] = self.settings.window.confirm_close
-            window_kw["background_color"] = self.settings.window.background_color
-            # 0.2.42: restore the user's last geometry over the ratio defaults,
-            # clamped to the current screen (Tauri window-state parity).
-            self._restore_window_state(screen, window_kw)
-            self.window = webview.create_window(
-                title=self.settings.project.name,
-                url=f"http://127.0.0.1:{self._port}",
-                js_api=JavascriptAPI(self.bridge),
-                **window_kw,
-            )
-            self.bridge.set_window(self.window)
-            self.window.events.shown += self._on_shown
-            self.window.events.shown += lambda *_: self._emit_lifecycle("shown")
-            # 0.2.42: save the geometry as the user leaves it. `closing` is the
-            # right hook: the window is still readable there; after `closed` the
-            # backend may no longer report geometry.
-            _closing = getattr(self.window.events, "closing", None)
-            if _closing is not None:
-                _closing += self._save_window_state
-                _closing += lambda *_: self._emit_lifecycle("closing")
-            # Host-side build-change reload (wesktop runtime_bridge)
-            runtime_bridge.install_focus_poll(
-                self.window, f"http://127.0.0.1:{self._port}/__forge/version"
-            )
-            webview.start(debug=dev, icon=icon)
+            _runners.create_window(self, webview, dev=dev, chrome=chrome, icon=icon)
         finally:
             self.instance_lock.release()
 
     def serve(self) -> None:
-        """Headless mode: ASGI server only, no GUI (CI / browser preview)."""
-        server.serve(self.build_asgi(), port=self._port)
+        """Headless mode: ASGI server only, no GUI (CI / browser preview).
+
+        0.2.47: a thin delegate to runners.serve_forever.
+        """
+        _runners.serve_forever(self)
 
     def mcp_server(self, *, role: str | None = None) -> Any:
         """Expose registered @api_method methods as FastMCP tools (role-filtered)."""
