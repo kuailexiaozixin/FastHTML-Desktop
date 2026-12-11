@@ -88,6 +88,23 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.55（2026-12-11）— 生态位深化：AppImage 打包（补齐 Tauri 打包器支持面）
+
+**对标发现（§5 的打包器支持面）**：Tauri 的 Linux target 可打
+deb / rpm / AppImage；本框架只有 deb。**没有 Debian 工具链的用户
+（Arch/Fedora、Debian-less CI 镜像）没有任何可分发 Linux 产物**。AppImage
+是自挂载的便携格式，不需要 root、不需要 dpkg。
+
+**本轮改动**：
+- `[packaging] linuxFormat`（`deb` 默认 = 逐字节不变；`appimage` = 便携格式）；
+- `_appimage()` 产出规范 AppDir（AppRun 可执行且内嵌 slug、
+  desktop 条目在 AppDir 根 + usr/share/applications 规范副本）；
+- `verify_installer` 接受 ELF 魔数（此前仅认 `!<arch>`，新格式永远过不了）；
+- appimagetool 缺失时报错点名下载地址并给 deb 回退。
+
+**判据**：`tests/test_appimage_packaging.py` 19 条。
+**差距变化**：`gap_open` 仍为 0（深化项），打包器支持面补齐 Linux 便携格式。
+
 ### 0.2.54（2026-12-11）— 收口 §5 的信任模型项：更新制品 Ed25519 签名
 
 **对标发现（生态位差异 §5 中唯一可闭环项）**：Tauri 的更新器要求每个制品

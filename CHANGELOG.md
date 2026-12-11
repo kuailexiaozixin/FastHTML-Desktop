@@ -2,6 +2,39 @@
 
 # Changelog
 
+## 0.2.55 — AppImage 打包（补齐 Tauri 打包器支持面：Linux 便携格式）（2026-12-11）
+
+**生态位差异对标（§5 的打包器支持面）**：Tauri 的 Linux target 可打
+deb / rpm / AppImage；本框架只有 deb。**没有 Debian 工具链的用户
+（Arch/Fedora、Debian-less CI 镜像）没有任何可分发 Linux 产物**。AppImage
+是自挂载的便携格式，不需要 root、不需要 dpkg——正是他们需要的。
+
+**改动**：
+- `settings.py`：新增 `PackagingSettings` 与 `[packaging] linuxFormat`
+  （`deb` 默认 = **逐字节不变**；`appimage` = 便携格式；未知值构造期拒——
+  登记进 `_KNOWN_TABLES`，0.2.31 未知键校验自动覆盖）；
+- `pkg/installer.py`：
+  - `_linux_format(settings)` 选格式，`installer_path` 的 Linux 后缀随之；
+  - `_appimage(root, settings)` 产出符合规范的 **AppDir**：
+    `AppRun`（可执行、内嵌 slug、执行 `usr/bin/<slug>`）、`<slug>.desktop`
+    （AppDir 根 + `usr/share/applications` 规范副本）、`<slug>.png`、
+    `usr/bin/<slug>`；
+  - 同一个 `_run` 调用 `appimagetool`（AppImageKit，与 Tauri 同款），
+    缺失时报错**点名下载地址并给出 deb 回退**；
+  - `verify_installer` 接受 AppImage 的 **ELF 魔数**（不是 `!<arch>`）——
+    否则新格式永远过不了校验；
+- 沿用 0.2.2 的单行字段纪律（name/description/developer 进逐行解析的文件）。
+
+**测试**（`tests/test_appimage_packaging.py` 19 条判据，RED→GREEN，变异自证）：
+格式选择（默认 deb / 显式 appimage / 大小写不敏感 / 未知值拒 / 空串拒 /
+登记表同步 / 未知键拒）；AppDir 布局符合规范（AppRun 可执行且内嵌 slug、
+desktop 条目字段正确）；产物是 ELF AppImage 且可执行；`verify_installer`
+接受 ELF 头、仍拒垃圾文件；`create_installer` 分派到 AppImage、**deb 默认
+路径零改动**（回归）；缺 payload / 缺图标 / 缺工具各给可行动报错；换行字段
+拒。
+
+全量：`824 passed, 2 skipped`（0.2.54 基线）→ 加 19 条后 `843 passed, 2 skipped`。
+
 ## 0.2.54 — 更新制品 Ed25519 签名（收口生态位差异 §5 的信任模型项）（2026-12-11）
 
 **生态位差异对标**：Tauri 的更新器要求每个制品都由**应用内置公钥对应的私钥**

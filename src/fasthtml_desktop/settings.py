@@ -64,6 +64,10 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # application.CORE_API_GROUPS）或插件命名空间（0.2.43）。缺表 = 全开
     # （向后兼容）；enabled=[] = 全关（锁定姿态）。
     "capabilities": frozenset({"enabled"}),
+    # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
+    # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
+    # portable format — no root, no dpkg toolchain).
+    "packaging": frozenset({"linuxFormat"}),
 }
 
 
@@ -221,6 +225,20 @@ class CapabilitySettings:
 
 
 @dataclass(frozen=True)
+class PackagingSettings:
+    """0.2.55: packager options (Tauri's ``bundle.targets`` parity, first slice).
+
+    ``linux_format`` selects the Linux output:
+    - ``"deb"`` (the default) — the pre-0.2.55 behaviour, unchanged for every app;
+    - ``"appimage"`` — the portable format Tauri also emits; needs no root and no
+      dpkg toolchain, so Arch/Fedora users and Debian-less CI can still package.
+    Anything else is unknown and rejected at load time (0.2.31's discipline: a
+    typo must not silently fall back to a format the user did not ask for).
+    """
+    linux_format: str = "deb"
+
+
+@dataclass(frozen=True)
 class Settings:
     config_path: Path
     project_root: Path
@@ -236,6 +254,7 @@ class Settings:
     python: PythonSettings
     paths: PathSettings
     capabilities: CapabilitySettings
+    packaging: PackagingSettings
 
     @classmethod
     def load(cls, path: Union[str, os.PathLike[str]] = "forge.toml") -> "Settings":
@@ -273,6 +292,28 @@ class Settings:
                         f"得到 {enabled_value!r}"
                     )
                 capabilities_enabled = tuple(v.strip() for v in enabled_value)
+
+        # 0.2.55: `[packaging] linuxFormat` — "deb" (default) or "appimage".
+        # Read BEFORE the unknown-key check so a typo'd TABLE name is still
+        # reported by _reject_unknown_keys (same ordering discipline as the
+        # capabilities table above).
+        linux_format = "deb"
+        if "packaging" in raw:
+            packaging_table = raw["packaging"]
+            if not isinstance(packaging_table, Mapping):
+                raise SettingsError("[packaging] 必须是 TOML 表")
+            if "linuxFormat" in packaging_table:
+                value = packaging_table["linuxFormat"]
+                if not isinstance(value, str):
+                    raise SettingsError(
+                        f"[packaging] linuxFormat 必须是字符串，得到 {value!r}"
+                    )
+                cleaned = value.strip().lower()
+                if cleaned not in ("deb", "appimage"):
+                    raise SettingsError(
+                        f"[packaging] linuxFormat 只能是 deb 或 appimage，得到 {value!r}"
+                    )
+                linux_format = cleaned
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -383,6 +424,8 @@ class Settings:
             paths=PathSettings(frontend=frontend_path, resources=resources_path, assets=assets_path),
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
+            # 0.2.55: the Linux packager's output format.
+            packaging=PackagingSettings(linux_format=linux_format),
         )
 
     @property

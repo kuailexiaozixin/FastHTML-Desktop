@@ -20,9 +20,49 @@ class PackagingError(RuntimeError):
     pass
 
 
+def _linux_format(settings: Settings) -> str:
+    """The Linux installer format: ``"deb"`` (default) or ``"appimage"``.
+
+    0.2.55: the first of the Tauri parity items for the packager. Configured by
+    ``[packaging] linuxFormat`` in forge.toml (see ``Settings.packaging``); an
+    absent/unknown value falls back to ``deb`` so every existing app is
+    byte-for-byte unchanged.
+    """
+    configured = str(getattr(getattr(settings, "packaging", None), "linux_format", "") or "").strip().lower()
+    return "appimage" if configured == "appimage" else "deb"
+
+
+# The desktop entry / AppRun inside an AppImage. `AppRun` is the executable the
+# squashed-filesystem runtime's bootstrapper invokes, and it MUST be executable
+# and relative to AppDir root — Tauri emits the same shape.
+_APPRUN = "#!/bin/sh\n# 0.2.55: AppImage bootstrapper entry (Tauri parity)\nHERE=\"$(dirname \"$(readlink -f \"${0}\")\")\"\nexec \"$HERE/usr/bin/@SLUG@\" \"$@\"\n"
+
+# The desktop entry installed inside the AppDir; the SAME field set
+# `_linux` writes into the deb's /usr/share/applications (0.2.2's newline
+# discipline applies: single-line values only).
+_DESKTOP_ENTRY = (
+    "[Desktop Entry]\n"
+    "Name=@NAME@\n"
+    "Comment=@COMMENT@\n"
+    "Exec=@SLUG@\n"
+    "Icon=@SLUG@\n"
+    "Terminal=false\n"
+    "Type=Application\n"
+    "Categories=Utility;\n"
+)
+
+
 def installer_path(root: Path, settings: Settings, system: Optional[str] = None) -> Path:
     current = system or platform.system()
-    suffix = {"Darwin": "macOS.dmg", "Windows": "Windows.exe", "Linux": "Linux.deb"}.get(current)
+    # 0.2.55: AppImage joins the Linux formats. Tauri's Linux target can build
+    # deb / rpm / AppImage / appimage; FastHTML-Desktop had only deb. A Linux
+    # packager without Debian tooling (Arch/Fedora users, CI images) can still
+    # produce a portable artifact.
+    suffix = {
+        "Darwin": "macOS.dmg",
+        "Windows": "Windows.exe",
+        "Linux": "Linux.deb" if _linux_format(settings) == "deb" else "Linux.AppImage",
+    }.get(current)
     if suffix is None:
         raise PackagingError(f"不支持的平台: {current}")
     # 0.2.7：name/version 是写进文件名的。Windows 拒绝 : " < > | ? * 及控制字符，
@@ -43,7 +83,11 @@ def create_installer(root: Path, settings: Settings) -> Path:
     elif system == "Windows":
         result = _windows(root, settings)
     elif system == "Linux":
-        result = _linux(root, settings)
+        # 0.2.55: the Linux target format is configurable (deb / appimage).
+        if _linux_format(settings) == "appimage":
+            result = _appimage(root, settings)
+        else:
+            result = _linux(root, settings)
     else:
         raise PackagingError(f"不支持的平台: {system}")
     errors = verify_installer(result, system)
@@ -63,7 +107,11 @@ def verify_installer(path: Path, system: Optional[str] = None) -> List[str]:
     if current == "Windows" and not header.startswith(b"MZ"):
         errors.append("Windows 安装包缺少 MZ 文件头")
     if current == "Linux" and not header.startswith(b"!<arch>\n"):
-        errors.append("Debian 安装包文件头无效")
+        # 0.2.55: an AppImage is a runtime ELF binary prepended to a squashfs
+        # payload, so it carries the ELF magic, not the deb ar archive magic.
+        # Without this branch the AppImage format would always fail verification.
+        if not header.startswith(b"\x7fELF"):
+            errors.append("Debian 安装包文件头无效（期望 !<arch> 或 AppImage 的 ELF 头）")
     if current == "Darwin":
         hdiutil = shutil.which("hdiutil")
         if not hdiutil:
@@ -224,5 +272,102 @@ def _linux(root: Path, settings: Settings) -> Path:
 
 def _run(command: List[str], root: Path) -> None:
     result = subprocess.run(command, cwd=root, check=False)
-    if result.returncode:
+    if result.returncode != 0:
         raise PackagingError(f"命令执行失败 ({result.returncode}): {' '.join(command)}")
+
+
+# ---------------------------------------------------------------------------
+# AppImage (0.2.55) — Tauri parity for the Linux target's portable format
+# ---------------------------------------------------------------------------
+
+def _appimage(root: Path, settings: Settings) -> Path:
+    """Build a portable AppImage (Linux), mirroring Tauri's ``appimage`` target.
+
+    An AppImage is a self-mounting squashfs payload with a bootstrapper runtime
+    prepended; the AppDir it wraps must contain
+
+        AppRun                       (executable entry point)
+        <slug>.desktop               (in the AppDir ROOT, not usr/share)
+        <slug>.png                   (in the AppDir ROOT)
+        usr/bin/<slug>               (the payload)
+        usr/share/applications/...   (the spec's canonical integration path)
+
+    Unlike deb it needs no root and no dpkg toolchain — the whole point: on
+    Arch/Fedora (and in CI images without Debian tools) there is still a
+    distributable Linux artifact.
+
+    Same single-line field discipline as ``_linux`` (0.2.2): name/description/
+    developer land in line-parsed files, so a newline would inject a fake key.
+    """
+    for _field, _value in (("name", settings.project.name),
+                           ("description", settings.project.description),
+                           ("developer", settings.project.developer)):
+        if any(c in _value for c in "\n\r\0"):
+            raise PackagingError(f"[project] {_field} 必须是单行文本（含换行，已拒绝）")
+
+    executable = root / "build" / settings.project.name
+    if not executable.is_file():
+        raise PackagingError(f"找不到 Linux 应用: {executable}")
+    icon = settings.asset_dir / "logo.png"
+    if not icon.is_file():
+        raise PackagingError(f"缺少 Linux 图标: {icon}")
+
+    # appimagetool (AppImageKit) is the tool Tauri invokes too. If absent the
+    # user gets an actionable message rather than a mid-build crash (0.2.39).
+    tool = _find_appimage_tool()
+    if tool is None:
+        raise PackagingError(
+            "找不到 appimagetool（AppImageKit）：从 "
+            "https://github.com/AppImage/AppImageKit/releases 下载并放入 PATH，"
+            "或在 forge.toml 的 [packaging] 设 linuxFormat = \"deb\" 改用 Deb 打包"
+        )
+
+    slug = settings.project.slug
+    app_dir = root / "build" / "cache" / "appimage" / f"AppDir-{slug}"
+    if app_dir.exists():
+        shutil.rmtree(app_dir)
+    (app_dir / "usr" / "bin").mkdir(parents=True, exist_ok=True)
+    (app_dir / "usr" / "share" / "applications").mkdir(parents=True, exist_ok=True)
+
+    shutil.copy2(executable, app_dir / "usr" / "bin" / slug)
+    shutil.copy2(icon, app_dir / f"{slug}.png")
+
+    app_run = app_dir / "AppRun"
+    app_run.write_text(_APPRUN.replace("@SLUG@", slug), encoding="utf-8")
+    app_run.chmod(0o755)                      # the runtime requires it executable
+
+    entry = (
+        _DESKTOP_ENTRY
+        .replace("@NAME@", settings.project.name)
+        .replace("@COMMENT@", settings.project.description or settings.project.name)
+        .replace("@SLUG@", slug)
+    )
+    desktop = app_dir / f"{slug}.desktop"
+    desktop.write_text(entry, encoding="utf-8")
+    # canonical integration path (identical content, second copy)
+    (app_dir / "usr" / "share" / "applications" / f"{slug}.desktop").write_text(
+        entry, encoding="utf-8")
+
+    output = installer_path(root, settings, "Linux")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.unlink(missing_ok=True)
+    # ARCH is mandatory for appimagetool: the runtime picks its payload ABI.
+    architecture = "aarch64" if platform.machine().lower() in {"arm64", "aarch64"} else "x86_64"
+    _run([str(tool), str(app_dir), str(output), architecture], root)
+    output.chmod(0o755)                      # an AppImage that cannot run is useless
+    return output
+
+
+def _find_appimage_tool() -> Optional[Path]:
+    """Locate appimagetool, mirroring _find_iscc's search strategy."""
+    for name in ("appimagetool", "appimagetool-x86_64.AppImage"):
+        direct = shutil.which(name)
+        if direct:
+            return Path(direct)
+    # Common install locations for the "download and drop" route.
+    for base in (Path.home() / ".local" / "bin", Path("/usr/local/bin"), Path("/opt")):
+        for name in ("appimagetool", "appimagetool-x86_64.AppImage"):
+            candidate = base / name
+            if candidate.is_file():
+                return candidate
+    return None
