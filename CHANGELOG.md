@@ -2,6 +2,37 @@
 
 # Changelog
 
+## 0.2.57 — 首个官方插件 `SqlitePlugin`（生态位深化：把 0.2.43 的扩展点变成真实能力）（2026-12-11）
+
+**生态位差异对标**：Tauri 有一整套**官方插件**（sql/store/http/fs/dialog/
+notification/tray…）；本框架 0.2.43 落地了插件**系统**，但当时**没有随框架发布
+任何插件**——扩展点只被测试双精度证，没有真实能力背书。本框架定位里「纯 Python
+生态」第一条就该是**零依赖**的官方插件，所以选 stdlib `sqlite3` 打头。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/`）：
+- 新 `fasthtml_desktop.plugins` 子包，`SqlitePlugin`（`sql.*` 4 个命令：
+  `open`/`execute`/`query`/`close`）；
+- **安全性质**（每条都有判据）：
+  - **path 守卫**：库名只许解析在**应用数据目录**下，`..`/绝对外路径一律
+    `INVALID_PARAMS`（与 0.2.10/0.2.4 同口径）；
+  - **只允许参数化查询**：值经 `params` 走 sqlite3 占位符，绝不拼进 SQL
+    字符串——`evil` 注入样例实测被当数据存下、表未被删；
+  - `sql` 非空校验、plugin 未 setup 时的 actionable 报错；
+  - **execute 提交**（read-your-writes），`query` 返回 dict 行（`sqlite3.Row`）；
+  - **`closing` 生命周期事件关掉所有连接**（0.2.53 的事件集第一次被真实插件用上）；
+  - **抛 `BridgeError` 而不是 `ValueError`**——否则桥会把插件的人话报错压成
+    无信息量的 `INTERNAL_ERROR`（这是把插件接进桥时踩到的第一个坑）。
+- **门控走同一套机制**：`core_api=[]` 完全隐藏插件、`core_api=["sql"]` 只放行
+  它、**per-window 收窄（0.2.52）也能挡住它**——三个判据钉住。
+
+**测试**（`tests/test_sqlite_plugin.py` 21 条判据，RED→GREEN，变异自证）：
+建表/插入/查询往返、注入样例被当数据、4 种路径逃逸各拒、数据目录内绝对路径放行、
+嵌套目录自动创建、空 SQL 拒、坏库名拒、坏 SQL 响亮失败（不崩）、close 单/全/未知、
+`closing` 关闭并遗忘全部连接、**非 closing 事件不掉连接**、门控三态、
+`sql.*` 四命令在 `bridge.methods`。
+
+全量：`859 passed, 2 skipped`（0.2.56 基线）→ 加 21 条后 `880 passed, 2 skipped`。
+
 ## 0.2.56 — rpm 打包（Linux 打包器支持面收尾：deb/AppImage/rpm 三格式齐全）（2026-12-11）
 
 **生态位差异对标（§5 的打包器支持面收尾）**：Tauri 的 Linux target 可打
