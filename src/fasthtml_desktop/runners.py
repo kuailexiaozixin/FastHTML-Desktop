@@ -84,6 +84,13 @@ def create_window(app: Any, webview: Any, *, dev: bool = False,
     app.bridge.set_window(app.window)
     app.window.events.shown += app._on_shown
     app.window.events.shown += lambda *_: app._emit_lifecycle("shown")
+    # 0.2.53: the window lifecycle events (minimized/maximized/restored/resized)
+    # are forwarded to plugins with the window's label, as Tauri's plugins get.
+    # The handle carries no label of its own, so the registry's primary label
+    # (the window being created here) is passed explicitly.
+    from .lifecycle import attach_window_events
+    from .windows import PRIMARY_LABEL
+    attach_window_events(app.window, app._emit_window_lifecycle, label=PRIMARY_LABEL)
     # 0.2.42: save the geometry as the user leaves it. `closing` is the
     # right hook: the window is still readable there; after `closed` the
     # backend may no longer report geometry.

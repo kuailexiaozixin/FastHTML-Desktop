@@ -286,6 +286,15 @@ class Application:
         """
         _lifecycle.dispatch(self._plugins, event, *args)
 
+    def _emit_window_lifecycle(self, event: str, label: str) -> None:
+        """Forward a WINDOW lifecycle event to every plugin (0.2.53).
+
+        The label is the window's registry label (0.2.49), so a plugin can tell
+        WHICH window changed. Same no-raise contract: this runs inside
+        pywebview's event dispatch.
+        """
+        _lifecycle.dispatch(self._plugins, event, label)
+
     @property
     def plugins(self) -> tuple[Any, ...]:
         """The registered plugins, in registration order (read-only view)."""

@@ -8,6 +8,12 @@ standalone piece; this module is its equivalent.
 The module-level ``dispatch()`` function owns the no-raise contract: a
 failing plugin in ``shown`` / ``closing`` (which run inside pywebview's
 event dispatch) must never crash the window (the 0.2.30 lesson).
+
+0.2.53 adds the WINDOW lifecycle events Tauri plugins get — ``minimized``,
+``maximized``, ``restored``, ``resized`` — alongside the three application
+lifecycle events. They are dispatched from the same no-raise path, and a
+window argument (the 0.2.49 registry label) is forwarded so a plugin can tell
+WHICH window changed.
 """
 from __future__ import annotations
 
@@ -16,9 +22,17 @@ from typing import Any, Sequence
 
 LOGGER = logging.getLogger(__name__)
 
-# The three events the framework currently emits. Kept here so a future
-# addition of a fourth event is one line, not a search of the codebase.
-LIFECYCLE_EVENTS: tuple[str, ...] = ("startup", "shown", "closing")
+# Application lifecycle events (the original three).
+_APP_EVENTS: tuple[str, ...] = ("startup", "shown", "closing")
+
+# Window lifecycle events (0.2.53 — pywebview's window events, forwarded to
+# plugins so they can react to the whole window lifecycle, as Tauri's plugins
+# do). `closing` and `shown` are already covered above.
+_WINDOW_EVENTS: tuple[str, ...] = ("minimized", "maximized", "restored", "resized")
+
+#: Every event the framework dispatches, kept here so a future addition is one
+#: line, not a search of the codebase.
+LIFECYCLE_EVENTS: tuple[str, ...] = _APP_EVENTS + _WINDOW_EVENTS
 
 
 def dispatch(plugins: Sequence[Any], event: str, *args: Any) -> None:
@@ -36,3 +50,22 @@ def dispatch(plugins: Sequence[Any], event: str, *args: Any) -> None:
                 "插件 %r 在 %s 事件中失败（已忽略）",
                 getattr(plugin, "name", plugin), event,
             )
+
+
+def attach_window_events(window: Any, sink: Any, label: str = "") -> None:
+    """Wire pywebview's window events to *sink(event, label)*.
+
+    0.2.53: pywebview's event dispatch is a callback list, so this attaches one
+    callback per event that forwards ``event`` plus *label*. Events the backend
+    does not expose are skipped (``getattr`` returns nothing), which is how a
+    Linux GTK backend without ``resized`` is handled.
+
+    The window HANDLE does not carry its registry label, so the caller passes it
+    explicitly (from ``Application._windows``, which is the only thing that knows
+    the mapping). Defaults to the primary label shape.
+    """
+    for event in _WINDOW_EVENTS:
+        dispatcher = getattr(window.events, event, None)
+        if dispatcher is None:
+            continue  # the backend does not expose this event
+        dispatcher += (lambda *_, _event=event: sink(_event, label))

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.53 — 插件生命周期事件集扩充到窗口事件（G03 深化，对标文档深化清单收尾）（2026-12-11）
+
+**深化项**：插件 `on_event` 此前只有 3 个**应用**事件（`startup`/`shown`/
+`closing`）。Tauri 的插件还能拿**窗口**生命周期事件——托盘插件、状态持久化
+插件正是靠 `minimized`/`maximized`/`restored`/`resized` 才能对完整窗口生命
+周期作反应。
+
+**改动**：
+- `lifecycle.py`：`LIFECYCLE_EVENTS` 3 → **7** 个（应用 3 + 窗口 4）；新增
+  `attach_window_events(window, sink, label)` 把 pywebview 的窗口事件挂到
+  sink 上——**后端不暴露的事件跳过**（GTK 没有 `resized` 时不炸），回调转发
+  `(event, label)`；
+- window handle **本身不携带自己的 label**，所以 label 由调用方显式传入
+  （`Application._windows` 是唯一知道这个映射的地方）；
+- `application.py` 新增 `_emit_window_lifecycle(event, label)` sink（同一
+  no-raise 契约：跑在 pywebview 事件分发里，插件异常绝不冒进 GUI 循环）；
+- `runners.create_window` 创建主窗口时挂上（label = `PRIMARY_LABEL`）。
+
+**测试**（`tests/test_lifecycle_window_events.py` 8 条判据，RED→GREEN，
+变异自证）：事件集完整（7 个且应用事件在前）；`attach_window_events` **跳过
+后端没有的事件**（GTK 无 `resized` 场景）；四个窗口事件逐个转发 `(event, label)`；
+`dispatch` 带 label 转发；**坏插件不崩窗口事件**；`_emit_window_lifecycle` /
+`attach_window_events` 签名钉住。
+0.2.46 的「事件集恰好 3 个」判据同步演进为「应用 3 + 窗口 4 = 7，登记表封闭」——
+这是深化而非回归。
+
+全量：`797 passed, 2 skipped`（0.2.52 基线）→ 加 8 条后 `805 passed, 2 skipped`。
+
 ## 0.2.52 — per-window 能力门控（Tauri 的 per-window capability 对齐，深化 G02/G04）（2026-12-11）
 
 **深化项**：0.2.41/0.2.44 的能力门控是**全局**的——一套组给整个应用。Tauri 的

@@ -138,8 +138,12 @@ def test_dispatch_arg_forwarding(settings):
 
 
 def test_known_lifecycle_events_documented():
-    """The three events the framework emits are pinned (not a hidden 4th)."""
-    assert LIFECYCLE_EVENTS == ("startup", "shown", "closing")
+    """The three APPLICATION events are pinned (app lifecycle), and the four
+    WINDOW events the 0.2.53 deepening added are pinned too — the register is
+    closed, so no hidden seventh event exists."""
+    assert LIFECYCLE_EVENTS[:3] == ("startup", "shown", "closing")
+    assert set(LIFECYCLE_EVENTS[3:]) == {"minimized", "maximized", "restored", "resized"}
+    assert len(LIFECYCLE_EVENTS) == 7, LIFECYCLE_EVENTS
 
 
 # --- the delegates are delegates, not copies ------------------------------
