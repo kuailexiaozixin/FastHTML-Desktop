@@ -48,13 +48,15 @@ def _groups_of(app: Application) -> set[str]:
 def test_default_registers_all_four_groups(settings):
     app = Application(settings)
     assert _groups_of(app) == set(CORE_GROUPS)
-    # The exact count is DERIVED from _register_core_api's dict literal, so the
-    # assertion cannot silently drift if a core method is added later.
+    # 0.2.46: the exact count is DERIVED from the core_api module's dict
+    # literal (the dict moved out of application.py in the god-object split),
+    # so the assertion cannot silently drift if a core method is added later.
     import pathlib
     import re
-    src = pathlib.Path(app._register_core_api.__code__.co_filename).read_text(encoding="utf-8")
-    body = src[src.index("def _register_core_api"):]
-    body = body[:body.index("\n    # ---")]
+    import fasthtml_desktop.core_api as core_api
+    src = pathlib.Path(core_api.__file__).read_text(encoding="utf-8")
+    body = src[src.index("def build_core_api_registry"):]
+    body = body[:body.index("\n\n\ndef gate_names")]
     declared = re.findall(r'"((?:system|window|storage|applicationUpdate)\.[A-Za-z]+)"\s*:', body)
     expect = len(set(declared))
     assert expect > 10, f"expected a substantial core API, parsed {expect}"

@@ -32,7 +32,7 @@
 | G02 | IPC 能力全量无条件暴露（与 G01 同源） | Capability 门控 | **关闭** | 0.2.41 | `core_api` 参数 + 未知组拒绝；`test_core_api_capability.py` 11 判据 |
 | G03 | 无生命周期钩子机制（硬编码 `_on_shown`） | 插件 `setup/on_event` | **关闭** | 0.2.43 | `startup`/`shown`/`closing` 转发给插件 `on_event`，异常不进 GUI 循环 |
 | G04 | 单窗口（`self.window` 唯一） | 多窗口管理 | **开放** | — | 架构改造面较大，需单独立项（涉及 instance_lock/几何持久化的多实例化） |
-| G05 | 上帝对象：`application.py` 393 行承担 8 种职责 | 关注点分离的 crate 分层 | **进行中** | 0.2.45 切片 1/3 | 窗口状态抽到 `window_state.py`（application.py 393→332 行）；`test_window_state_module.py` 8 判据 + 既有 23 判据零改动仍全绿（纯搬移锁） |
+| G05 | 上帝对象：`application.py` 承担 8 种职责（生命周期+服务+窗口+几何+API+门控+存储+更新器） | 关注点分离的 crate 分层 | **进行中** | 0.2.46 切片 2/3 | 窗口状态（0.2.45，393→332）+ 核心 API 注册表与生命周期分发（0.2.46，332→**296** 行）已抽到独立模块；余下 ASGI/服务层与事件路由待切；`test_core_api_and_lifecycle_modules.py` 12 判据 + 结构判据锁 |
 
 ### 2B. 模块层（子系统差距）
 
@@ -71,6 +71,28 @@ G06 本轮已收口）；`gap_closed = 26`。
 > 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G07/G10）**。
 
 ## 3. 本轮对标记录
+
+### 0.2.46（2026-12-11）— G05 上帝对象拆分：切片 2/3（核心 API 注册表 + 生命周期分发）
+
+**对标发现（架构层）**：Tauri 的 IPC 分发器与事件总线是独立 crate，本框架
+仍内联在 `application.py`（18 条核心 API 字典 + 0.2.41 门控循环 + 0.2.30
+的「绝不抛进 GUI 循环」事件分发）。本轮把两者也切出去。
+
+**本轮改动**（纯搬移）：
+- 新增 `core_api.py`：`build_core_api_registry(...)` 返回 18 条全限定名字典
+  （核心面的**单一事实来源**）+ `gate_names(registry, core_api)` 门控过滤；
+- 新增 `lifecycle.py`：`dispatch(plugins, event, *args)` 承载 0.2.30 契约 +
+  `LIFECYCLE_EVENTS` 常量；
+- `application.py` 退成两个**薄委托**，公共面不变。
+
+**行数变化**：`application.py` **332 → 296**（−36）；新模块共 102 行。
+**判据**：`tests/test_core_api_and_lifecycle_modules.py` 12 条，其中两条**结构
+判据**锁住「逻辑真搬走了」——`_register_core_api` 源码不再有内联字典、
+`_emit_lifecycle` 源码不再有 per-plugin try/except。
+**既有判据同步**：0.2.41 的精确计数机制随字典迁移改为从 `core_api.py` 派生
+（判据不变、读取位置变，纯搬移锁的同步更新）。
+
+**差距变化**：G05 进行中 1/3 → 2/3（余下：ASGI/服务层、事件路由多窗体化）。
 
 ### 0.2.45（2026-12-11）— G05 上帝对象拆分：切片 1（窗口状态持久化抽到独立模块）
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.46 — 拆上帝对象：核心 API 注册表 + 生命周期分发抽到独立模块（G05 切片 2/3）（2026-12-11）
+
+**架构层对标**：Tauri 的 crate 分层把 **IPC 分发器** 与 **事件总线** 各自独立；
+本框架这两块仍内联在 `application.py`（18 条核心 API 的字典 + 0.2.41 的能力门控
+循环 + 0.2.30 的「绝不抛进 GUI 循环」事件分发）。本轮把两者也切出去，
+是 G05（关注点分离）的第二片。
+
+**改动**（**纯搬移，行为零变化**）：
+- 新增 `src/fasthtml_desktop/core_api.py`：`build_core_api_registry(...)`
+  返回 18 条全限定名的 `{名称: 处理器}` 字典（核心面的**单一事实来源**）+
+  `gate_names(registry, core_api)` 实现 0.2.41 的组门控过滤；
+- 新增 `src/fasthtml_desktop/lifecycle.py`：`dispatch(plugins, event, *args)`
+  承载 0.2.30 的「永不抛进 GUI 循环」契约 + `LIFECYCLE_EVENTS` 常量；
+- `application.py` 删掉内联的 18 条字典与事件循环，`_register_core_api` /
+  `_emit_lifecycle` 退成**薄委托**，公共面不变。
+
+**行数变化**：`application.py` 332 → **296**（−36 行），新增
+`core_api.py`（60 行）+ `lifecycle.py`（42 行）。
+
+**测试**（`tests/test_core_api_and_lifecycle_modules.py` 12 条判据，RED→GREEN，
+变异自证）：注册表 18 条且与 `app.bridge.methods` 完全一致（**单一事实来源**
+判据——搬移后不会「复制一份」）；门控三态（None 全通/`[]` 全关/单组）；
+分发到所有插件、**坏插件不崩且后续插件仍执行**（0.2.30 教训，无需 Application
+即可测）、参数转发；**结构判据**锁住 `Application._register_core_api` 的源码里
+不再有内联字典、`_emit_lifecycle` 源码里没有 per-plugin try/except——防止
+「逻辑又长回来」；四组各 6/6/3/3 条的计数分布。
+既有 11 条 0.2.41 判据中 1 条的精确计数机制随字典迁移改为从 `core_api.py`
+派生（判据本身不变，只是读取位置变了——纯搬移锁的同步更新）。
+
+全量：`697 passed, 2 skipped`（0.2.45 基线）→ 加 12 条后 `709 passed, 2 skipped`。
+
 ## 0.2.45 — 拆上帝对象：窗口状态持久化抽到独立模块（Tauri crate 分层对齐，G05 进行中）（2026-12-11）
 
 **架构层对标**：Tauri 的架构是**按关注点拆的小 crate**；本框架的

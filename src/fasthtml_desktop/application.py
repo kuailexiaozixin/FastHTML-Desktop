@@ -29,6 +29,11 @@ from .update import ApplicationUpdater
 # Application so the public surface is unchanged; the logic is in window_state.
 from . import window_state as _window_state
 from .window_state import WindowStateManager, WINDOW_STATE_KEY
+# 0.2.46: core-API registry and lifecycle dispatch also moved to their own
+# modules (god-object split G05 slice 2/3). Application keeps only thin
+# delegates; the logic is in core_api.py / lifecycle.py.
+from . import core_api as _core_api
+from . import lifecycle as _lifecycle
 
 import fasthtml_desktop.plugin as plugin_module
 
@@ -178,33 +183,16 @@ class Application:
         return self
 
     def _register_core_api(self) -> None:
-        methods = {
-            "system.getAppInfo": self.system.get_app_info,
-            "system.getOwner": self.system.get_owner,
-            "system.openPath": self.system.open_path,
-            "system.openFileDialog": self.system.open_file_dialog,
-            "system.saveFileDialog": self.system.save_file_dialog,
-            "system.selectDirectory": self.system.select_directory,
-            "window.getState": self.system.get_window_state,
-            "window.minimize": self.system.minimize_window,
-            "window.maximize": self.system.maximize_window,
-            "window.restore": self.system.restore_window,
-            "window.toggleFullscreen": self.system.toggle_fullscreen,
-            "window.close": self.system.close_window,
-            "storage.get": self.storage.get,
-            "storage.set": self.storage.set,
-            "storage.delete": self.storage.delete,
-            "applicationUpdate.check": self.application_updater.check,
-            "applicationUpdate.download": self.application_updater.download,
-            "applicationUpdate.cancel": self.application_updater.cancel,
-        }
-        for name, handler in methods.items():
-            # 0.2.41: group gate (group = the dotted prefix). An empty
-            # core_api=[] set disables ALL core APIs, leaving only business
-            # @api_method methods — the locked-down posture.
-            if self._core_api is not None and name.split(".", 1)[0] not in self._core_api:
-                continue
-            self.bridge.register(name, handler)
+        # 0.2.46: the dict + the capability filter live in core_api.py now
+        # (god-object split, G05 slice 2/3); this method is a thin delegate
+        # that builds the registry and applies the 0.2.41 group gate.
+        registry = _core_api.build_core_api_registry(
+            system=self.system,
+            storage=self.storage,
+            application_updater=self.application_updater,
+        )
+        for name in _core_api.gate_names(registry, self._core_api):
+            self.bridge.register(name, registry[name])
 
     def _register_plugin_api(self) -> None:
         """Register every plugin's commands under its namespaced capability group.
@@ -228,18 +216,11 @@ class Application:
     def _emit_lifecycle(self, event: str, *args: Any) -> None:
         """Forward a lifecycle event to every plugin. Never raises.
 
-        ``shown``/``closing`` run inside pywebview's event dispatch, so a plugin
-        exception must not reach the GUI loop (the 0.2.30 lesson). ``startup``
-        also does not raise: construction has already succeeded and a plugin's
-        post-setup nit should not make the app unlaunchable — it is logged.
+        0.2.46: the no-raise contract and the per-plugin try/except moved to
+        lifecycle.py (god-object split, G05 slice 2/3); this is a thin
+        delegate so the Application surface is unchanged.
         """
-        for plugin in self._plugins:
-            try:
-                plugin.on_event(event, *args)
-            except Exception:
-                LOGGER.exception(
-                    "插件 %r 在 %s 事件中失败（已忽略）", getattr(plugin, "name", plugin), event
-                )
+        _lifecycle.dispatch(self._plugins, event, *args)
 
     @property
     def plugins(self) -> tuple[Any, ...]:
