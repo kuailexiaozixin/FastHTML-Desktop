@@ -127,8 +127,18 @@ class Application:
             self._plugins.append(plugin)
         # 0.2.41: validate the capability set at construction (fail fast),
         # rather than letting a typo silently disable nothing.
+        # 0.2.44: when the caller did NOT pass core_api explicitly, the
+        # declarative [capabilities] table in forge.toml is the source of
+        # truth. The constructor override still wins when given (runtime
+        # testing / one-off posture switches).
         if core_api is not None:
-            allowed = frozenset(str(g).strip() for g in core_api)
+            allowed: frozenset[str] | None = frozenset(str(g).strip() for g in core_api)
+        elif getattr(settings, "capabilities", None) is not None \
+                and settings.capabilities.enabled is not None:
+            allowed = frozenset(settings.capabilities.enabled)
+        else:
+            allowed = None
+        if allowed is not None:
             known = set(CORE_API_GROUPS) | set(self._plugin_names)
             unknown = sorted(allowed - known)
             if unknown:

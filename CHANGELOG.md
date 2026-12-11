@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.44 — 能力表声明式（`forge.toml [capabilities]`，对标 Tauri capability 文件，关闭 G06）（2026-12-11）
+
+**架构层对标**：0.2.41 的能力门控是**构造参数**（`Application(..., core_api=[...])`），
+门控姿态只能写在 Python 代码里。Tauri 的 capability 模型是**声明式**的——capability
+文件在项目里、决定哪些命令被放行。本框架的对应物就该是 `forge.toml` 的一张表。
+
+**改动**：
+- `settings.py` 新增 `CapabilitySettings(enabled: tuple[str, ...] | None)` 与
+  `[capabilities]` 表（`_KNOWN_TABLES` 同步登记，0.2.31 的未知键校验自动覆盖
+  表名/键名拼写错误）；
+- 读表语义对齐 Tauri：**缺表 = 全开**（向后兼容）；`[capabilities]` 有表但无
+  `enabled` 键 = 全开；`enabled = []` = 全关（锁定姿态，只剩业务 `@api_method`）；
+  条目必须是非空字符串（组名），拼写错误的组名在 `Application` 构造期报错
+  （不静默放行，与 Tauri 启动时报未知 capability 的口径一致）。
+- `application.py`：`core_api` 显式传参仍然优先（运行时/单测用），**未显式传参
+  时**读 `settings.capabilities.enabled`；校验集合 = 核心组 ∪ 已注册插件命名空间。
+
+**测试**（`tests/test_capabilities_in_config.py` 10 条判据，RED→GREEN，变异自证）：
+缺表全开；表限定 `["storage"]`；`enabled=[]` 全关；插件名合法为能力组（未注册
+时拒、注册时通）；非字符串条目拒；有表无 `enabled` 键 = 默认；`[capabilities]`
+内未知键（`enabledd`）被 0.2.31 拒；构造参数仍可覆盖配置表；
+登记表同步判据 ×2（`[capabilities]` 必须在 `_KNOWN_TABLES`；表内键必须真被读取——
+防「登记了没人读」的幻影键，与 0.2.31 的 C11/C12 同口径）。
+
+全量：`679 passed, 2 skipped`（0.2.43 基线）→ 加 10 条后 `689 passed, 2 skipped`。
+
 ## 0.2.43 — 插件/扩展系统（Tauri 插件体系对齐，架构层首片）（2026-12-11）
 
 **架构层对标**：Tauri 的架构骨架是**插件系统**——核心 crate 不认识 tray/SQL/

@@ -38,7 +38,7 @@
 
 | # | 差距项 | Tauri 能力 | 状态 | 收口轮次 | 判据/提交 |
 |---|---|---|---|---|---|
-| G06 | 能力只在代码里、无声明式配置 | capability 文件（JSON/TOML） | **开放** | — | 下一轮：`forge.toml [capabilities]` 表（与 G05 未知键校验串联） |
+| G06 | 能力只在代码里、无声明式配置 | capability 文件（JSON/TOML） | **关闭** | 0.2.44 | `forge.toml [capabilities] enabled = [...]`；`test_capabilities_in_config.py` 10 判据 |
 | G07 | 无 CSP | 默认对加载页施加 CSP | **开放** | — | `server.py` 加可配置 CSP 头 |
 | G08 | 存储位置 Windows 无视 `XDG_DATA_HOME`（测试隔离被破） | 可重定位数据目录 | **关闭** | 0.2.42 | 全平台先认 `XDG_DATA_HOME`（与 download_dir 同口径） |
 | G09 | 窗口几何重启即丢 | `window-state` 插件 | **关闭** | 0.2.42 | `_save/_restore_window_state` + 屏幕钳制；`test_window_state_persistence.py` 23 判据 |
@@ -64,15 +64,35 @@
 | G24 | 核心方法签名绑定失败诊断不可操作 | **关闭** | 0.2.34 | 构造需参数类给 actionable 报错；`test_register_api_diagnostics.py` |
 | G25 | 存储初始化失败杀死 GUI 事件回调 | **关闭** | 0.2.30 | `_on_shown` 吞异常记日志；`test_on_shown_storage_failure.py` |
 
-**当前统计**：`gap_open = 3`（G04 多窗口、G06 能力文件化、G07 CSP、G10 托盘 中除
-多窗口外均可经 G01 插件系统增量落地）；`gap_closed = 25`。
+**当前统计**：`gap_open = 2`（G04 多窗口、G07 CSP、G10 托盘中除已收口者外的剩余项；
+G06 本轮已收口）；`gap_closed = 26`。
 
 > 收口策略：架构层（2A）→ 模块层（2B）→ 功能点层（2C）逐层降序推进；
-> 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G06/G07）**。
+> 功能点层已大量清零，当前重心是**架构层剩余项（G04/G05/G07/G10）**。
 
 ## 3. 本轮对标记录
 
+### 0.2.44（2026-12-11）— 关闭 G06：能力表声明式（Tauri capability 文件）
+
+**对标发现（架构层）**：0.2.41 把能力门控做成了**构造参数**——门控姿态只能写在
+Python 里。Tauri 的 capability 模型是**声明式**的：capability 文件在项目里、决定
+哪些命令被放行，拼错的 capability 名在启动时报错而不是被静默忽略。
+
+**本轮改动**：
+- `settings.py` 新增 `CapabilitySettings` 与 `[capabilities]` 表，`_KNOWN_TABLES`
+  同步登记（0.2.31 的未知键校验自动挡住表名/键名拼写错误）；
+- 语义对齐 Tauri：缺表 = 全开（向后兼容）、`enabled = []` = 全关、条目必须
+  非空字符串；
+- `application.py`：`core_api` 显式传参优先，未传时读 `settings.capabilities.enabled`；
+  校验集合 = 核心组 ∪ 已注册插件命名空间，**配置表里写了一个还没有任何插件
+  注册的组名时构造期报错**（与 Tauri「未知 capability 启动即拒」同口径）。
+
+**判据**：`tests/test_capabilities_in_config.py` 10 条。
+**差距变化**：`gap_closed 25 → 26`（G06）。
+
 ### 0.2.43（2026-12-11）— 架构层首片：关闭 G01 + G03（插件/扩展系统）
+（详见 CHANGELOG.md；本轮建立了插件基类与 `Application(plugins=...)`，
+插件命名空间同时是能力组，为 G06 的声明式能力表铺了地基。）
 
 **对标发现（架构层）**：Tauri 的架构**就是**插件体系——核心 crate 不认识
 tray/SQL/updater，每个 `tauri-plugin-*` 贡献「命令 + 权限 + 生命周期钩子 + JS 绑定」。
@@ -97,15 +117,14 @@ tray/SQL/updater，每个 `tauri-plugin-*` 贡献「命令 + 权限 + 生命周�
 ## 4. 下一轮计划（按 架构层 → 模块层 → 功能点 降序）
 
 **架构层（最优先）**
-1. **能力文件化**（G06）：把 0.2.43 的 `core_api`/`plugins` 提升为 `forge.toml`
-   的 `[capabilities]` 表（与 G14 的未知键校验串联，拼错即拒绝）。
+1. ~~**能力文件化**（G06）~~ —— 0.2.44 已收口为 `forge.toml [capabilities]` 表。
 2. **多窗口**（G04）：Tauri 的核心架构特性；需单独立项（instance_lock/几何
    持久化/事件路由都要多实例化）。
 3. **继续拆上帝对象**（G05）：把几何/生命周期从 `application.py` 挪到独立模块。
 
 **模块层**
 4. **CSP 注入**（G07）：`server.py` 加可配置 CSP 头。
-5. **系统托盘**（G10）：现经 G01 的插件系统落地（无需改框架核心）。
+5. **系统托盘**（G10）：经 G01 的插件系统落地（无需改框架核心）。
 
 ## 5. 已知定位差异（不是缺陷，需产品决策）
 

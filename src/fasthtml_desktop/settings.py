@@ -59,6 +59,11 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
     "paths": frozenset({"frontend", "resources", "assets"}),
+    # 0.2.44：声明式能力表（对标 Tauri 的 capability 文件）。enabled 是
+    # 能力组名列表——核心组（system/window/storage/applicationUpdate，见
+    # application.CORE_API_GROUPS）或插件命名空间（0.2.43）。缺表 = 全开
+    # （向后兼容）；enabled=[] = 全关（锁定姿态）。
+    "capabilities": frozenset({"enabled"}),
 }
 
 
@@ -198,6 +203,19 @@ class PathSettings:
 
 
 @dataclass(frozen=True)
+class CapabilitySettings:
+    """0.2.44: the declarative capability gate (Tauri capability-file parity).
+
+    ``enabled`` is the list of capability-group names that are granted:
+    - ``None`` (the table or the key is absent) means **all** — the default,
+      byte-for-byte unchanged from pre-0.2.44;
+    - ``()`` (``enabled = []``) is the locked-down posture: no core API, only
+      the app's own @api_method methods.
+    """
+    enabled: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
 class Settings:
     config_path: Path
     project_root: Path
@@ -212,6 +230,7 @@ class Settings:
     framework: FrameworkSettings
     python: PythonSettings
     paths: PathSettings
+    capabilities: CapabilitySettings
 
     @classmethod
     def load(cls, path: Union[str, os.PathLike[str]] = "forge.toml") -> "Settings":
@@ -227,6 +246,28 @@ class Settings:
                 raw = tomllib.load(stream)
         except Exception as exc:
             raise SettingsError(f"无法读取 {config_path.name}: {exc}") from exc
+
+        # 0.2.44：声明式能力表。缺表 = 全开（默认，向后兼容）；
+        # 有表但无 enabled 键 = 全开；enabled=[] = 全关（锁定姿态）。
+        # 每个条目必须是非空字符串（组名）——拼写错误靠 0.2.31 的未知键校验
+        # 在表名/键名层面挡住，组名本身是否真实存在是 Application 构造期的事。
+        capabilities_enabled: tuple[str, ...] | None = None
+        if "capabilities" in raw:
+            capabilities_table = raw["capabilities"]
+            if not isinstance(capabilities_table, Mapping):
+                raise SettingsError("[capabilities] 必须是 TOML 表")
+            if "enabled" in capabilities_table:
+                enabled_value = capabilities_table["enabled"]
+                if isinstance(enabled_value, str):
+                    enabled_value = [enabled_value]
+                if not isinstance(enabled_value, list) or any(
+                        not isinstance(v, str) or not v.strip()
+                        for v in enabled_value):
+                    raise SettingsError(
+                        "[capabilities] enabled 必须是字符串数组（能力组名），"
+                        f"得到 {enabled_value!r}"
+                    )
+                capabilities_enabled = tuple(v.strip() for v in enabled_value)
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -331,6 +372,8 @@ class Settings:
                 channel=channel, release_url=str(framework.get("releaseUrl", ""))),
             python=PythonSettings(modules=tuple(v.strip() for v in modules_value)),
             paths=PathSettings(frontend=frontend_path, resources=resources_path, assets=assets_path),
+            # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
+            capabilities=CapabilitySettings(enabled=capabilities_enabled),
         )
 
     @property
