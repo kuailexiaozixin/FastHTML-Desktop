@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.37 — MCP 读写工具不再改写行尾（0.2.23 同型缺陷的工具路径）（2026-12-11）
+
+**缺陷**：`mcp_tools/filesystem.py` 的 `write_file`/`edit_file` 用默认
+`newline=None` 的 `read_text()`/`write_text()`。Windows 上读时 `\r\n`→`\n`、写时
+`\n`→`\r\n`，实测**一次单行替换把 3 个 LF 全变成 CRLF**——为改一行而让整个文件
+在 diff 里每行都变；混合行尾文件还会被静默规整成 CRLF，抹掉作者的混合约定。
+这是 0.2.23 在 `forge new` 修过的同型缺陷，但这里**agent 每次编辑都踩**。
+
+**修复**：读写都加 `newline=""`——字节精确往返，只有被替换的文本变化。
+
+**测试**（`tests/test_mcp_edit_line_endings.py` 6 条判据，RED→GREEN，变异自证）：
+LF 文件改一行仍是 LF（核心判据）；CRLF 文件仍是 CRLF（字节级往返）；
+混合行尾**逐行保留**（不被规整）；`write_file` 字节精确；UTF-8 负载往返不变；
+「found N total」诊断不变（回归）。
+
+全量：`598 passed, 2 skipped`（0.2.36 基线）→ 加 6 条后 `604 passed, 2 skipped`。
+
 ## 0.2.36 — `create_launcher` 不再静默覆盖别的应用的启动脚本（slug 冲突）（2026-12-11）
 
 **缺陷**：`launcher_name` 对显示名做 slug，**`"My App"`、`"My-App"`、`"my app"`

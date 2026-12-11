@@ -43,7 +43,10 @@ def write_file(worktree: str, path: str, content: str) -> str:
     target = _guard_path(wt, path)
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    # 0.2.37：newline="" —— 不做换行翻译。默认 newline=None 在 Windows 上写回时
+    # 把 LF 翻成 CRLF：一次「写文件」会把整个文件的行尾改写（同 0.2.23 forge new
+    # 修过的缺陷类，这里影响更直接——agent 每次写入都改一遍全文行尾）。
+    target.write_text(content, encoding="utf-8", newline="")
     return f"Wrote {len(content)} bytes to {path}"
 
 
@@ -54,14 +57,17 @@ def edit_file(worktree: str, path: str, old_text: str, new_text: str) -> str:
 
     if not target.is_file():
         return f"Error: file not found: {path}"
-
-    content = target.read_text(encoding="utf-8")
+    # 0.2.37：读写都 newline="" —— 字节精确往返（与 0.2.23 同口径）。
+    # 旧形 read_text()/write_text() 默认 newline=None：读时 CRLF→LF、写时
+    # LF→CRLF（Windows）。实测一次单行替换把 3 个 LF 全变成 CRLF ⇒ 整个文件
+    # 在 diff 里每行都变。
+    content = target.read_text(encoding="utf-8", newline="")
     if old_text not in content:
         return "Error: old_text not found in file"
 
     count = content.count(old_text)
     new_content = content.replace(old_text, new_text, 1)
-    target.write_text(new_content, encoding="utf-8")
+    target.write_text(new_content, encoding="utf-8", newline="")
 
     if count > 1:
         return f"Replaced first occurrence (found {count} total) in {path}"
