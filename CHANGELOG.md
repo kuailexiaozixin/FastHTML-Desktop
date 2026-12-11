@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.40 — 下载进度节流（不再每个 chunk 刷一次 GUI IPC）（2026-12-11）
+
+**缺陷**：`update/application_update.py::_download` 对**每个 64KB chunk** 都调一次
+`self.progress` → `Bridge.emit` → `window.evaluate_js`。已实测：12 个 chunk 就发
+12 次。一个 100MB 安装包就是 **~1600 次 GUI IPC 往返**——把渲染进程刷死、CPU 拉高，
+而用户只关心百分比。Electron 的 autoUpdater 每秒只发几次。
+
+**修复**：按 `_PROGRESS_INTERVAL_MS = 250ms` 节流；并且**补发终态 100%**——全部
+chunk 在一个节流窗口内到达时（小文件、本机镜像、内存 fixture）旧写法只会发出第一份，
+`100%` 永远到不了面板。
+
+**测试**（`tests/test_download_progress_throttle.py` 5 条判据，RED→GREEN，变异自证）：
+12 个连续 chunk → **≤3 次** emit（核心判据）；终态必然发出且 `percentage == 100`、
+`sizeShow` 两端一致；百分比序列单调；单 chunk 文件恰好 1 次（回归）；
+节流间隔为正且 ≤1s（文档化常量）。
+
+**过程如实记录**：首版只做了节流、漏了「补发 100%」——是
+`test_final_progress_is_always_emitted` 抓出来的（12/30 chunk 全落在同一窗口内时
+终态确实丢了），已补上补发分支。另修了两处测试自身的错：把 list 当 callback 传
+（`list(dict)` 只取键、什么都不记录）、以及把 64KiB×30 误算成 30MB。
+
+全量：`623 passed, 2 skipped`（0.2.39 基线）→ 加 5 条后 `628 passed, 2 skipped`。
+
 ## 0.2.39 — `_windows`/`_linux` 打包前预检资源（三条打包路径口径统一）（2026-12-11）
 
 **缺陷**：`create_spec()` 自 0.2.0 起就有 `缺少打包图标` 预检，`_macos` 有

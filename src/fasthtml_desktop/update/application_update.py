@@ -48,6 +48,11 @@ ProgressCallback = Callable[[dict[str, Any]], None]
 # 0.2.27：更新检查对「一次」瞬时网络失败友好——重试一次而非直接判失败。
 _CHECK_RETRY_DELAY_S = 1.0
 
+# 0.2.40：下载进度节流间隔。每个 64KB chunk 都 emit 一次会把 GUI 刷死
+# （100MB 包 ≈ 1600 次 evaluate_js IPC 往返），Electron 的 autoUpdater 同样
+# 按秒级节流。最后一次必发，保证 100% 一定送达。
+_PROGRESS_INTERVAL_MS = 250
+
 
 class ApplicationUpdater:
     def __init__(self, settings: Settings, progress: Optional[ProgressCallback] = None) -> None:
@@ -278,6 +283,14 @@ class ApplicationUpdater:
                         if total_size == 0:
                             total_size = _as_size(response.headers.get("Content-Length"))
                         downloaded = 0
+                        # 0.2.40：进度节流。旧代码每个 64KB chunk 都调一次
+                        # self.progress -> Bridge.emit -> window.evaluate_js：
+                        # 一个 100MB 安装包就是 ~1600 次 GUI IPC 往返，把渲染进程
+                        # 刷死、CPU 拉高，而用户只关心百分比。Electron 的
+                        # autoUpdater 每秒只发几次。这里按「至少间隔
+                        # _PROGRESS_INTERVAL_MS 毫秒」放行，最后一次必发。
+                        last_emit = 0.0
+                        last_sent_pct = -1
                         for chunk in response.iter_bytes(chunk_size=64 * 1024):
                             if self._cancelled.is_set():
                                 raise _DownloadCancelled()
@@ -285,10 +298,23 @@ class ApplicationUpdater:
                                 stream.write(chunk)
                                 sha256.update(chunk)
                                 downloaded += len(chunk)
-                                self.progress({
-                                    "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
-                                    "percentage": min(100, int(downloaded / total_size * 100)) if total_size else 0,
-                                })
+                                pct = min(100, int(downloaded / total_size * 100)) if total_size else 0
+                                now = time.monotonic()
+                                if now - last_emit >= _PROGRESS_INTERVAL_MS / 1000.0:
+                                    last_emit = now
+                                    last_sent_pct = pct
+                                    self.progress({
+                                        "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
+                                        "percentage": pct,
+                                    })
+                        # 0.2.40：节流不能吞掉 100%。全部 chunk 在一个节流窗口内
+                        # 到达时（小文件、本机镜像、内存 fixture），上面只发出过
+                        # 第一份，终态 100% 永远到不了面板。这里补发一次。
+                        if last_sent_pct != 100:
+                            self.progress({
+                                "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
+                                "percentage": 100,
+                            })
                 stream.flush()
                 os.fsync(stream.fileno())
             if self._cancelled.is_set():
