@@ -51,6 +51,31 @@
 
 `JavascriptAPI` 只暴露 `call()`——前端拿不到注册/发射等 Python 侧能力。
 
+### 2.1 核心 API 能力门控（0.2.41，对标 Tauri Capability）
+
+Tauri 2.0 的每个 IPC 命令都必须在 capability 文件里显式授予。本框架同口径落地：
+`Application(settings, asgi_app=None, *, core_api=None)`。
+
+| 取值 | 行为 |
+|---|---|
+| `core_api=None`（**默认**） | 四个核心组全量注册——**现有应用逐字节不变** |
+| `core_api=["storage"]` | 只注册 `storage.get/set/delete` |
+| `core_api=[]` | 核心 API 全关，只剩业务 `@api_method`（锁定姿态） |
+
+四组与组内命令：
+
+| 组 | 命令 |
+|---|---|
+| `system` | `getAppInfo`、`getOwner`、`openPath`、`openFileDialog`、`saveFileDialog`、`selectDirectory` |
+| `window` | `getState`、`minimize`、`maximize`、`restore`、`toggleFullscreen`、`close` |
+| `storage` | `get`、`set`、`delete` |
+| `applicationUpdate` | `check`、`download`、`cancel` |
+
+- 构造期校验：未知组名 → `ValueError`（fail fast，不会让拼写错误静默失效）。
+- 被门挡掉的方法走 `bridge.call` 返回 `METHOD_NOT_FOUND`，**不会留半截桩**。
+- **业务 `@api_method` 不受门控**——它是应用自己的契约，由应用的 `register_api` 决定。
+- 默认全开是刻意选择：向后兼容优先；需要收窄（渲染远端内容/第三方组件）时显式收紧。
+
 ## 3. REST API（FastAPI 子应用，mount 在 `/api`）
 
 FastHTML（根 UI）与 FastAPI（`/api`）共存，均为 Starlette 系。

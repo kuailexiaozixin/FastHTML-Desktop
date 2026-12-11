@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.41 — 核心 API 能力门控（对标 Tauri Capability，关闭 G01）（2026-12-11）
+
+**对标发现**：Tauri 2.0 的每个 IPC 命令都必须在 capability 文件里显式授予；
+FastHTML-Desktop 的 18 个核心 API（`system.*`/`window.*`/`storage.*`/
+`applicationUpdate.*`）是**无条件注册**的——窗口内任何 JS 都能调 `system.openPath`
+（启动任意程序/URL）、写 `storage`、驱动更新器。对渲染远端内容/第三方组件的应用，
+这是一个真实暴露面。
+
+**改动**（`src/fasthtml_desktop/application.py`）：
+- 新增 `CORE_API_GROUPS = ("system", "window", "storage", "applicationUpdate")`；
+- `Application(..., core_api=None)`：默认 `None` = 全量开放（**向后兼容，现有应用逐
+  字节不变**）；`core_api=["storage"]` 只注册该组；`core_api=[]` 关掉全部核心 API，
+  只剩业务 `@api_method`（锁定姿态）；
+- 构造期校验未知组名（fail fast，不让拼写错误静默失效），拒绝把单个字符串当一组迭代；
+- 被门挡掉的方法走 `METHOD_NOT_FOUND`，不留半截桩。
+
+**测试**（`tests/test_core_api_capability.py` 11 条判据，RED→GREEN，变异自证）：
+默认四组全注册（精确计数由源码派生，不写死）；只注册指定组；`[]` 全关；
+被门控方法返回 `METHOD_NOT_FOUND`；放行组功能正常；未知组构造期拒绝；
+字符串入参拒绝；**业务 API 不受门控**。
+
+**文档**：本轮起建立 [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md) 作为唯一对标活
+文档（差距登记表 + 逐轮记录 + 下一轮计划，收口目标 `gap_open = 0`）；
+10 份失效文档（6 份点状报告/审计 + 4 份上游转储）`git mv` 进 `docs/archive/` 并加索引；
+README 补 `forge` 命令表、能力门控小节与对标入口；API-GUIDE 补 §2.1。
+
+全量：`628 passed, 2 skipped`（0.2.40 基线）→ 加 11 条后 `639 passed, 2 skipped`。
+
 ## 0.2.40 — 下载进度节流（不再每个 chunk 刷一次 GUI IPC）（2026-12-11）
 
 **缺陷**：`update/application_update.py::_download` 对**每个 64KB chunk** 都调一次

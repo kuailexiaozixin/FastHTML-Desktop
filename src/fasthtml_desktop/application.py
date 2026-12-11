@@ -65,12 +65,45 @@ def build_window_kwargs(
     return kw
 
 
+# Core API capability groups (Tauri-style IPC allow-list).
+#
+# 0.2.41: the core API (system.*, window.*, storage.*, applicationUpdate.*) was
+# registered UNCONDITIONALLY, so any JavaScript running in the window — which
+# for an app that renders remote content, ads, or a third-party widget could be
+# attacker-controlled — could reach system.openPath (launch an arbitrary
+# executable/URL), write to storage, or drive the updater. Tauri 2.0 gates every
+# IPC command behind an explicit capability; this is the same idea at group
+# granularity.
+#
+# DEFAULT is None = allow everything, so existing apps are byte-for-byte
+# unchanged. Passing ``core_api=["storage"]`` registers ONLY that group.
+CORE_API_GROUPS: tuple[str, ...] = ("system", "window", "storage", "applicationUpdate")
+
+
 class Application:
-    def __init__(self, settings: Settings, asgi_app: Any = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        asgi_app: Any = None,
+        *,
+        core_api: Any = None,
+    ) -> None:
         self.settings = settings
         self.asgi_app = asgi_app
         self.bridge = Bridge()
         self.window: Any = None
+        # 0.2.41: validate the capability set at construction (fail fast),
+        # rather than letting a typo silently disable nothing.
+        if core_api is not None:
+            allowed = frozenset(str(g).strip() for g in core_api)
+            unknown = sorted(allowed - set(CORE_API_GROUPS))
+            if unknown:
+                raise ValueError(
+                    f"未知 core_api 能力组 {unknown}；可用组：{list(CORE_API_GROUPS)}"
+                )
+            self._core_api: set[str] | None = set(allowed)
+        else:
+            self._core_api = None          # None = no restriction (default)
         self.instance_lock = InstanceLock(settings.app_data_dir / ".instance.lock")
         self.storage = JsonStorage(settings.app_data_dir / settings.storage.filename)
         self.system = SystemService(settings, lambda: self.window)
@@ -112,6 +145,11 @@ class Application:
             "applicationUpdate.cancel": self.application_updater.cancel,
         }
         for name, handler in methods.items():
+            # 0.2.41: group gate (group = the dotted prefix). An empty
+            # core_api=[] set disables ALL core APIs, leaving only business
+            # @api_method methods — the locked-down posture.
+            if self._core_api is not None and name.split(".", 1)[0] not in self._core_api:
+                continue
             self.bridge.register(name, handler)
 
     # --- ASGI / server: delegated to server.py (separation of concerns) -----------

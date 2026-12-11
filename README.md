@@ -73,6 +73,49 @@ Every RPC reply on the raw Python bridge is a JSON envelope:
 `{ ok, data, error: { code, message } | null, requestId }`. Stable error codes:
 `METHOD_NOT_FOUND`, `INVALID_PARAMS`, `INVALID_RESULT`, `INTERNAL_ERROR`.
 
+## The `forge` command
+
+`forge` is this framework's developer CLI (`forge = "fasthtml_desktop.cli:main"` in
+`pyproject.toml`) — the equivalent of Electron's `electron-forge`. It spans the whole
+project lifecycle:
+
+| Command | What it does | Tauri equivalent |
+|---|---|---|
+| `forge new <name> [--directory DIR]` | Scaffold an app from the bundled template | `create-tauri-app` |
+| `forge dev` | Start the local ASGI server + native window (live reload) | `tauri dev` |
+| `forge build [--console]` | PyInstaller package, then the platform installer (exe/dmg/deb), verified | `tauri build` |
+| `forge icon <square image> [--output DIR]` | Generate the three platforms' icons from one master image | `tauri icon` |
+| `forge doctor [--json]` | Environment + dependency health check | `tauri info` |
+
+```bash
+$ forge new "My App"        # → creates my-app/ (forge.toml + api/api.py + main.py)
+$ cd my-app && forge dev    # → native window on http://127.0.0.1:<port>
+$ forge build               # → build/My App-V1.0.0_Windows.exe
+```
+
+Failures that a user can act on (missing `forge.toml`, a single-instance app already
+running, a missing packaging asset) are reported as one actionable `[失败] …` line with
+a non-zero exit code, not a traceback.
+
+## Security: capability-gated IPC (对标 Tauri)
+
+Like Tauri 2.0's capability files, the core API is gated by default-off-when-unspecified:
+
+```python
+from fasthtml_desktop import Application
+
+app = Application(settings)                      # default: all four groups
+tight = Application(settings, core_api=["storage"])   # only storage.get/set/delete
+locked = Application(settings, core_api=[])           # core API off; only your own
+                                                            # @api_method methods remain
+```
+
+Groups: `system`, `window`, `storage`, `applicationUpdate`. A gated-out method returns
+`METHOD_NOT_FOUND` — no half-registered stub. Your own `@api_method` methods are never
+gated: they are your app's contract. Default is permissive for backward compatibility;
+tighten it whenever the window renders remote or third-party content.
+See [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md) §2/G01.
+
 ## MCP agents
 
 Every `@api_method` becomes a FastMCP tool, filtered by role
@@ -95,6 +138,15 @@ forge build --console
 
 See [docs/ARCHITECTURE-MAPPING.md](docs/ARCHITECTURE-MAPPING.md) for the
 component-by-component correspondence with PPX, wesktop, Electron and Tauri.
+
+### 对标 Tauri：差距持续收口
+
+本框架以 [Tauri](https://github.com/tauri-apps/tauri) 的能力/安全/工程面为基准，
+逐项收口。**唯一活文档是 [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md)**——
+差距登记表（每轮更新状态）、逐轮对标记录、下一轮计划都在那里。
+历史测试报告与上游对照文档已移入 [docs/archive/](docs/archive/)（git mv，可查）。
+
+> 当前状态见对标文档 §2。每轮改完都要回那里更新登记表与记录，直到 `gap_open = 0`。
 
 ## License
 
