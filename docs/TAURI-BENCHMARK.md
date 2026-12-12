@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.63（2026-12-12）— 生态深化：`desktop-integration` 插件（"任意功能都插件"第四站）
+
+**对标发现（生态位）**：桌面集成（.desktop/.app/.lnk 与 launcher 文件）此前
+只有裸模块函数、不能从 JS 调用——Tauri 的对应面是 `desktop-integration`
+官方插件族（start-menu/autostart 等族）。选最有共性的一面：entries 的
+create/remove/exists 与 launcher 的 create/remove/路径计算。
+
+**本轮改动**：`plugins/desktop_entry_plugin.py` 的 `desktop.*` 七命令；
+委托既有实现（零改动），插件边界做输入校验（坏字段类型 `INVALID_PARAMS`——
+不经桥被吞成内部错误，0.2.35/0.2.57 两种教训的复用）。
+
+**判据**：`tests/test_desktop_entry_plugin.py` 20 条。
+**差距变化**：`gap_open` 仍为 0（深化项），官方插件 4 → 5。
+
 ### 0.2.62（2026-12-12）— CLI 子命令插件化（"任意功能插件化"的第三站）
 
 **对标发现（顶层规则延续）**：「任何功能都插件化」——CLI 子命令此前是

@@ -2,6 +2,18 @@
 
 # Changelog
 
+## 0.2.63 — 第五个官方插件 `DesktopEntryPlugin`（"任意功能都插件化"的集成面）（2026-12-12）
+
+**集成面插件化**：「任何功能都插件化，包括已有的功能」。此前 `desktop/entries.py`
+的一整组函数（create_entry / create_launcher / remove_entry / entry_exists /
+launcher_name / launcher_path）是**裸模块函数**，只能从 Python 调用——桌面
+集成面从未走插件协议。改为经插件协议暴露：JS 可直接 `desktop.createEntry`，
+全部委托既有实现（**零改动**），只是加了插件边界的输入校验。
+
+**测试**（`tests/test_desktop_entry_plugin.py` 20 条判据，RED→GREEN，变异自证）：真写出 `.desktop` 且字段齐（Name/Comment/Exec）；entryExists 与现实一致；removeEntry 删除并回报 true/false；createLauncher 产出可执行 launcher；坏 name/command/icon/comment/identifier 各拒且 `INVALID_PARAMS` 点名字段；穿越名被底层守卫挡住；门控三态（`[]` 隐藏 / `["desktop"]` 放行 / 窗口收窄挡住）。
+
+全量：`989 passed, 2 skipped`（0.2.62 基线）→ 加 20 条后 `1009 passed, 2 skipped`。
+
 ## 0.2.62 — CLI 子命令插件化（"任何功能都插件化"的第三站：开发者工具面）（2026-12-12）
 
 **顶层规则延续**：「任何功能都插件化，包括已有的功能」。0.2.61 把 RPC 核心 API

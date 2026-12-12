@@ -19,8 +19,10 @@ capability. This package is the framework's first official plugin set:
 from __future__ import annotations
 
 from .clipboard_plugin import ClipboardPlugin
+from .desktop_entry_plugin import DesktopEntryPlugin
 from .notification_plugin import NotificationPlugin
 from .shortcut_plugin import ShortcutPlugin
 from .sqlite_plugin import SqlitePlugin
 
-__all__ = ["ClipboardPlugin", "NotificationPlugin", "ShortcutPlugin", "SqlitePlugin"]
+__all__ = ["ClipboardPlugin", "DesktopEntryPlugin", "NotificationPlugin",
+           "ShortcutPlugin", "SqlitePlugin"]
