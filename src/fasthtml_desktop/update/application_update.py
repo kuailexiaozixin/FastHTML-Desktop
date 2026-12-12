@@ -391,9 +391,14 @@ class ApplicationUpdater:
                                 if now - last_emit >= _PROGRESS_INTERVAL_MS / 1000.0:
                                     last_emit = now
                                     last_sent_pct = pct
+                                    # 0.2.95: numeric bytes ride along with the
+                                    # display strings (downloaded/total, 0 when
+                                    # the length is unknown) for JS-side math.
                                     self.progress({
                                         "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
                                         "percentage": pct,
+                                        "downloaded": downloaded,
+                                        "total": total_size,
                                     })
                         # 0.2.40：节流不能吞掉 100%。全部 chunk 在一个节流窗口内
                         # 到达时（小文件、本机镜像、内存 fixture），上面只发出过
@@ -402,6 +407,8 @@ class ApplicationUpdater:
                             self.progress({
                                 "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
                                 "percentage": 100,
+                                "downloaded": downloaded,
+                                "total": total_size,
                             })
                 stream.flush()
                 os.fsync(stream.fileno())

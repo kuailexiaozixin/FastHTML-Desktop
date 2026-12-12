@@ -2,6 +2,26 @@
 
 # Changelog
 
+## 0.2.95 — 更新进度事件端到端验证 + 载荷富化（深化）（2026-12-12）
+
+**验证深化**：下载进度经桥 emit 的链路（0.2.40 节流 + Application 构造接线）
+此前只有 updater 单元级判据，「桥调用 download → 进度事件到达 JS」这条
+组合路径无人钉住。本轮端到端钉死，并给载荷加原始字节字段：
+
+- 进度载荷新增 `downloaded` / `total`（整数，长度未知时 total=0）与既有
+  `sizeShow` / `percentage` 并存（加法字段，消费方零破坏）；
+- 终态 100% 与单调不减的既有保证在端到端路径上复验；
+- 未知长度时事件仍发（total=0），终态仍 100%。
+
+**测试**（`tests/test_update_progress_events.py` 3 条判据，RED→GREEN，变异自证）：
+经桥 `applicationUpdate.download` 的完整下载（stub release + 流式响应）：
+事件集含进度事件、百分比单调、终态 100、数值字段终值等于载荷长；
+未知长度同理（total=0）；载荷键集恰为四键不多不少。
+过程发现：`select_asset` 要求资产名含平台 token（`windows` 等），
+测试资产名据此修正（`app-windows.exe` 形态）。
+
+全量：`1487 passed, 2 skipped`（0.2.94 基线）→ 加 3 条后 `1490 passed, 2 skipped`。
+
 ## 0.2.94 — `window.setFullscreen`（深化：显式幂等的全屏设置）（2026-12-12）
 
 **生态位深化**：window 组此前只有 `toggleFullscreen`（翻转）——「确保当前
