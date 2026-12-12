@@ -199,6 +199,99 @@ def test_oversized_read_is_refused(app, settings):
     assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
 
 
+# --- copy / move (0.2.85) -------------------------------------------------------------
+
+def test_copy_file_round_trip(app, settings):
+    _call(app, "fs.writeText", {"path": "src.txt", "text": "payload"})
+    res = _call(app, "fs.copy", {"from": "src.txt", "to": "deep/dst.txt"})
+    assert res["data"] == {"copied": True}, res
+    # source survives, destination has the content (parents auto-created)
+    assert (settings.app_data_dir / "src.txt").is_file()
+    assert (settings.app_data_dir / "deep" / "dst.txt").read_text(encoding="utf-8") == "payload"
+
+
+def test_copy_binary_file(app, settings):
+    payload = b"\x00\x01\x02binary"
+    _call(app, "fs.writeFile",
+          {"path": "b.bin", "dataB64": base64.b64encode(payload).decode()})
+    assert _call(app, "fs.copy", {"from": "b.bin", "to": "b2.bin"})["ok"] is True
+    assert (settings.app_data_dir / "b2.bin").read_bytes() == payload
+
+
+def test_copy_directory_tree(app, settings):
+    _call(app, "fs.writeText", {"path": "tree/sub/inner.txt", "text": "inner"})
+    res = _call(app, "fs.copy", {"from": "tree", "to": "tree-copy"})
+    assert res["data"] == {"copied": True}, res
+    assert (settings.app_data_dir / "tree-copy" / "sub" / "inner.txt").read_text(
+        encoding="utf-8") == "inner"
+
+
+def test_copy_directory_onto_existing_is_refused(app, settings):
+    _call(app, "fs.writeText", {"path": "tree/a.txt", "text": "a"})
+    _call(app, "fs.mkdir", {"path": "tree-copy"})
+    res = _call(app, "fs.copy", {"from": "tree", "to": "tree-copy"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "已存在" in res["error"]["message"], res["error"]
+
+
+def test_move_file(app, settings):
+    _call(app, "fs.writeText", {"path": "orig.txt", "text": "move me"})
+    res = _call(app, "fs.move", {"from": "orig.txt", "to": "moved.txt"})
+    assert res["data"] == {"moved": True}, res
+    assert not (settings.app_data_dir / "orig.txt").exists()
+    assert (settings.app_data_dir / "moved.txt").read_text(encoding="utf-8") == "move me"
+
+
+def test_move_directory(app, settings):
+    _call(app, "fs.writeText", {"path": "d1/f.txt", "text": "f"})
+    assert _call(app, "fs.move", {"from": "d1", "to": "d2"})["data"] == {"moved": True}
+    assert (settings.app_data_dir / "d2" / "f.txt").is_file()
+    assert not (settings.app_data_dir / "d1").exists()
+
+
+def test_move_onto_existing_is_refused_and_preserves_both(app, settings):
+    _call(app, "fs.writeText", {"path": "a.txt", "text": "A"})
+    _call(app, "fs.writeText", {"path": "b.txt", "text": "B"})
+    res = _call(app, "fs.move", {"from": "a.txt", "to": "b.txt"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert (settings.app_data_dir / "a.txt").read_text(encoding="utf-8") == "A"
+    assert (settings.app_data_dir / "b.txt").read_text(encoding="utf-8") == "B"
+
+
+def test_copy_move_same_path_is_refused(app):
+    _call(app, "fs.writeText", {"path": "same.txt", "text": "x"})
+    for method in ("fs.copy", "fs.move"):
+        res = _call(app, method, {"from": "same.txt", "to": "same.txt"})
+        assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (method, res)
+
+
+def test_copy_move_missing_source_is_not_found(app):
+    for method in ("fs.copy", "fs.move"):
+        res = _call(app, method, {"from": "ghost.txt", "to": "dst.txt"})
+        assert res["ok"] is False and res["error"]["code"] == "NOT_FOUND", (method, res)
+
+
+def test_copy_destination_outside_root_is_refused(app, settings, tmp_path):
+    _call(app, "fs.writeText", {"path": "src.txt", "text": "x"})
+    outside = tmp_path.parent / "escaped-copy.txt"
+    res = _call(app, "fs.copy", {"from": "src.txt", "to": str(outside)})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert not outside.exists(), "nothing may be created outside the root"
+
+
+def test_move_destination_traversal_is_refused(app):
+    _call(app, "fs.writeText", {"path": "src.txt", "text": "x"})
+    res = _call(app, "fs.move", {"from": "src.txt", "to": "../escaped.txt"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
+def test_copy_file_onto_a_directory_is_refused(app):
+    _call(app, "fs.writeText", {"path": "f.txt", "text": "x"})
+    _call(app, "fs.mkdir", {"path": "adir"})
+    res = _call(app, "fs.copy", {"from": "f.txt", "to": "adir"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
 # --- gating --------------------------------------------------------------------------
 
 def test_plugin_is_gated_by_core_api(settings):
@@ -226,5 +319,6 @@ def test_plugin_exposes_all_commands(settings):
     assert "fs" in app.plugin_names
     assert {
         "fs.capability", "fs.list", "fs.readText", "fs.readFile", "fs.writeText",
-        "fs.writeFile", "fs.exists", "fs.mkdir", "fs.remove", "fs.stat",
+        "fs.writeFile", "fs.exists", "fs.mkdir", "fs.remove", "fs.copy",
+        "fs.move", "fs.stat",
     } <= set(app.bridge.methods)

@@ -23,6 +23,8 @@ Commands (all paths confined — see ``_resolve``):
     fs.exists    {path}                  -> bool
     fs.mkdir     {path}                  -> {"created": true}
     fs.remove    {path, recursive?}      -> {"removed": bool}
+    fs.copy      {from, to}              -> {"copied": true}        (0.2.85)
+    fs.move      {from, to}              -> {"moved": true}
     fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs"}
     fs.watch     {path, recursive?, debounceMs?} -> {"watchId"}   (0.2.80; debounce 0.2.83)
     fs.unwatch   {watchId}               -> {"removed": bool}
@@ -117,6 +119,8 @@ class FilesystemPlugin(Plugin):
             "exists": self._exists,
             "mkdir": self._mkdir,
             "remove": self._remove,
+            "copy": self._copy,
+            "move": self._move,
             "stat": self._stat,
             "watch": self._watch,
             "unwatch": self._unwatch,
@@ -252,6 +256,51 @@ class FilesystemPlugin(Plugin):
         else:
             path.unlink()
         return {"removed": True}
+
+    def _copy_move_paths(self, kwargs: Mapping[str, Any], args: tuple) -> tuple[Path, Path]:
+        """Resolve+validate a (from, to) pair for copy/move (shared guards)."""
+        src = self._resolve(kwargs.get("from", args[0] if args else None))
+        dst = self._resolve(kwargs.get("to", args[1] if len(args) > 1 else None))
+        if src == dst:
+            raise BridgeError("INVALID_PARAMS", f"源与目标相同：{src}（已拒绝自拷贝/自移动）")
+        if not src.exists():
+            raise BridgeError("NOT_FOUND", f"源路径不存在：{src}")
+        return src, dst
+
+    def _copy(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Copy a file (metadata preserved) or a directory tree (dest must not exist)."""
+        import shutil
+
+        src, dst = self._copy_move_paths(kwargs, args)
+        if src.is_dir():
+            if dst.exists():
+                raise BridgeError(
+                    "INVALID_PARAMS",
+                    f"目标目录已存在，拒绝递归拷贝覆盖：{dst}（请换一个新目标名）",
+                )
+            shutil.copytree(src, dst)
+            return {"copied": True}
+        if dst.is_dir():
+            raise BridgeError("INVALID_PARAMS", f"目标是目录，源是文件：{dst}")
+        self._require_inside(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        return {"copied": True}
+
+    def _move(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Move a file or directory; refuses to overwrite any existing target."""
+        import shutil
+
+        src, dst = self._copy_move_paths(kwargs, args)
+        if dst.exists():
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"目标已存在，拒绝移动覆盖：{dst}（先删除或换目标名）",
+            )
+        self._require_inside(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        return {"moved": True}
 
     def _stat(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         path = self._resolve(kwargs.get("path", args[0] if args else None))
