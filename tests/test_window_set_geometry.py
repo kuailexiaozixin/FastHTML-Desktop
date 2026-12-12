@@ -179,14 +179,14 @@ def test_geometry_writers_granted_with_the_window_group(settings):
     assert _call(app, "window.setSize", {"width": 800, "height": 600})["ok"] is True
 
 
-def test_window_group_now_has_eleven_commands(settings):
+def test_window_group_now_has_twelve_commands(settings):
     register = Application(settings)
     window_methods = {m for m in register.bridge.methods if m.startswith("window.")}
     assert window_methods == {
         "window.getState", "window.minimize", "window.maximize", "window.restore",
         "window.toggleFullscreen", "window.close",
         "window.setSize", "window.setPosition", "window.setFullscreen",
-        "window.getMonitor", "window.getAllMonitors",
+        "window.getMonitor", "window.getAllMonitors", "window.setMonitor",
     }, window_methods
 
 
@@ -457,4 +457,98 @@ def test_get_all_monitors_without_pywebview_is_unavailable(app, monkeypatch):
 def test_get_all_monitors_is_gated_with_the_window_group(settings):
     app = Application(settings, core_api=["storage"])
     res = app.bridge.call("window.getAllMonitors")
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+# --- setMonitor (0.2.99): move a window to a chosen monitor's center ---------------------------
+
+def test_set_monitor_centers_the_window_on_the_target(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 2560, 1440),
+    ])
+    # window is 800x600 (fixture default); second screen center = (1920+1280, 720)
+    res = _call(app, "window.setMonitor", {"monitor": 1})
+    assert res["ok"] and res["data"] == {"persisted": True}, res
+    assert app.window.moves == [(1920 + (2560 - 800) // 2, (1440 - 600) // 2)], app.window.moves
+
+
+def test_set_monitor_oversized_window_aligns_to_origin(app, monkeypatch):
+    """A window larger than the screen aligns to its origin (never negative)."""
+    _install_fake_webview(monkeypatch, [_screen(100, 50, 1280, 720)])
+    app.window.width, app.window.height = 2000, 900
+    res = _call(app, "window.setMonitor", {"monitor": 0})
+    assert res["ok"], res
+    assert app.window.moves == [(100, 50)], app.window.moves
+
+
+def test_set_monitor_then_get_monitor_agree(app, monkeypatch):
+    """After setMonitor(1), getMonitor reports screen 1 (write/read coherence)."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    assert _call(app, "window.setMonitor", {"monitor": 1})["ok"] is True
+    assert _call(app, "window.getMonitor")["data"]["x"] == 1920
+
+
+@pytest.mark.parametrize("bad", ["0", 1.5, True, None])
+def test_set_monitor_bad_index_type_is_invalid_params(app, monkeypatch, bad):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    res = _call(app, "window.setMonitor", {"monitor": bad})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (bad, res)
+    assert "monitor" in res["error"]["message"], res["error"]
+    assert app.window.moves == []
+
+
+@pytest.mark.parametrize("bad_index", [-1, 1, 99])
+def test_set_monitor_out_of_range_is_invalid_params(app, monkeypatch, bad_index):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])   # only index 0 valid
+    res = _call(app, "window.setMonitor", {"monitor": bad_index})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (bad_index, res)
+    assert "显示器" in res["error"]["message"], res["error"]
+    assert app.window.moves == []
+
+
+def test_set_monitor_missing_field_is_invalid_params(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    res = _call(app, "window.setMonitor", {})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "monitor" in res["error"]["message"], res["error"]
+    assert app.window.moves == []
+
+
+def test_set_monitor_with_label_targets_that_window(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setMonitor", {"monitor": 1, "window": "aux"})
+    assert res["ok"], res
+    assert secondary.moves == [(1920 + (1920 - 800) // 2, (1080 - 600) // 2)], secondary.moves
+    assert app.window.moves == []
+
+
+def test_set_monitor_persists_under_the_windows_own_label(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setMonitor", {"monitor": 0, "window": "aux"})
+    assert res["data"] == {"persisted": True}, res
+    assert app.storage.get("__forge_window_state:aux") is not None
+    assert app.storage.get("__forge_window_state") is None
+
+
+def test_set_monitor_no_screens_is_unavailable(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [])
+    res = _call(app, "window.setMonitor", {"monitor": 0})
+    assert res["ok"] is False and res["error"]["code"] == "MONITOR_UNAVAILABLE", res
+    assert app.window.moves == []
+
+
+def test_set_monitor_is_gated_with_the_window_group(settings):
+    app = Application(settings, core_api=["storage"])
+    res = app.bridge.call("window.setMonitor", {"monitor": 0})
     assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res

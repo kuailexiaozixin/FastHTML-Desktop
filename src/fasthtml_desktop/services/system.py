@@ -272,6 +272,32 @@ class SystemService:
         """
         return [self._describe_screen(screen) for screen in self._screens()]
 
+    def set_window_monitor(self, monitor: Any = None, window: str = "") -> dict[str, Any]:
+        """Move *window* to CENTER it on monitor *monitor* (0.2.99).
+
+        ``monitor`` is an index into :meth:`get_all_monitors`' list. The
+        window keeps its size; its center lands on the target screen's
+        center (never negative-offset — an oversized window aligns to the
+        screen origin). An out-of-range or non-int index is
+        ``INVALID_PARAMS`` naming the field and the count.
+        """
+        target = self._resolve_window(window)
+        screens = self._screens()
+        if isinstance(monitor, bool) or not isinstance(monitor, int):
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"monitor 必须是整数索引（0..{len(screens) - 1}），得到 {monitor!r}")
+        if not (0 <= monitor < len(screens)):
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"monitor 索引越界：{monitor}（共 {len(screens)} 台显示器）",
+            )
+        info = self._describe_screen(screens[monitor])
+        new_x = info["x"] + max(0, (info["width"] - int(target.width)) // 2)
+        new_y = info["y"] + max(0, (info["height"] - int(target.height)) // 2)
+        target.move(new_x, new_y)
+        return {"persisted": self._persist_geometry(target, window)}
+
     def get_window_monitor(self, window: str = "") -> dict[str, Any]:
         """The monitor hosting *window* (0.2.97): dims, origin, scale factor.
 

@@ -2,6 +2,25 @@
 
 # Changelog
 
+## 0.2.99 — `window.setMonitor`（深化：把窗口居中移到指定显示器）（2026-12-12）
+
+**生态位深化**：能查「在哪块屏」（getMonitor）却不能「去哪块屏」——
+Tauri 的 window API 有 setPosition 按显示器定位。本轮补上（注册表 23→24、window 组 11→12）：
+
+- `window.setMonitor {monitor, window?}` → `{"persisted": bool}`：
+  索引校验严格 int（bool 不是 int），越界 `INVALID_PARAMS` 点名台数；
+- 位置：目标屏中心（窗口保持尺寸；大于屏时对齐原点，永不负偏移）；
+- 写后即落盘（write-through，同 setSize/setPosition 纪律，按本窗口 label 的键）；
+- 无屏时与 getMonitor 同口径 `MONITOR_UNAVAILABLE`（校验顺序：解析窗口
+  → 取屏 → 校验索引）。
+
+**测试**（`tests/test_window_set_geometry.py` +15 条判据，RED→GREEN，变异自证）：
+居中数学逐坐标核对（含大窗对齐原点）、set 后 getMonitor 一致性、坏索引类型
+参数化 4 拒、越界 3 形态拒、缺字段拒（全部零 move 副作用）、label 只动目标、
+落盘分键、persisted 回报、门控随组、window 组 12 条计数钉死。
+
+全量：`1512 passed, 2 skipped`（0.2.98 基线）→ 加 15 条后 `1527 passed, 2 skipped`。
+
 ## 0.2.98 — `window.getAllMonitors`（深化：完整屏幕清单，与 getMonitor 同形）（2026-12-12）
 
 **生态位深化**：`getMonitor` 回答「窗口在哪块屏」，但「本机一共几块屏、

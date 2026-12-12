@@ -57,6 +57,8 @@ def build_core_api_registry(
         "window.getMonitor": system.get_window_monitor,
         # 0.2.98: the full monitor list (getMonitor's list twin).
         "window.getAllMonitors": system.get_all_monitors,
+        # 0.2.99: move a window to the center of a chosen monitor.
+        "window.setMonitor": system.set_window_monitor,
         "storage.get": storage.get,
         "storage.set": storage.set,
         "storage.delete": storage.delete,

@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.99（2026-12-12）— `window.setMonitor`（深化：窗口居中移到指定显示器）
+
+**对标发现（生态位深化）**：能查「在哪块屏」却不能「去哪块屏」——
+Tauri 的 window API 有按显示器定位。
+
+**本轮改动**：`setMonitor {monitor, window?}` 把窗口保持尺寸居中到目标屏
+（超大窗对齐原点）；索引严格校验；写后即落盘按 label 分键。
+注册表 24 条（window 组 12 条）。
+
+**判据**：`tests/test_window_set_geometry.py` +15 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.98（2026-12-12）— `window.getAllMonitors`（深化：完整屏幕清单）
 
 **对标发现（生态位深化）**：`getMonitor` 回答「窗口在哪块屏」，
