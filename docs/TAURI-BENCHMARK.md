@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.108（2026-12-12）— `window.getState` 补 `focused`（深化）
+
+**对标发现（生态位深化）**：getState 已暴露 fullscreen/maximized，焦点态
+仍缺——JS 侧判断「窗口当前是否有键盘焦点」只能靠各后端不一致的 blur 事件。
+
+**本轮改动**：getState 加 `focused` 键（缺属性默认 False，保守语义同
+fullscreen/maximized）；新增 `tests/test_window_state_keys.py` 把整键集钉死
+为精确集合（防未来静默增减），maximized 判据并入统一管理。
+
+**判据**：`tests/test_window_state_keys.py` 5 条（labels 精确断言同步）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.107（2026-12-12）— `window.getState` 补 `maximized`（深化）
 
 **对标发现（生态位深化）**：几何持久化自 0.2.42 存/恢复 maximized 标志，

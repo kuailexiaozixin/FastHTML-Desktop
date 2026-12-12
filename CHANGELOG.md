@@ -2659,3 +2659,27 @@ labels 的整字典断言同步加键。
 全量：`1546 passed, 2 skipped`（0.2.106 基线）→ 加 2 条后 `1548 passed, 2 skipped`。
 
 ## 0.2.106
+
+## 0.2.108 — `window.getState` 补 `focused`（深化：窗口焦点态的读面对偶）（2026-12-12）
+
+**生态位深化**：`getState` 自 0.2.106/0.2.107 起已暴露 fullscreen/maximized，
+但焦点态仍缺——JS 侧无法可靠判断「窗口当前是否有键盘焦点」，只能靠
+JS 侧 blur 事件（pywebview 的 webview 焦点事件并非全后端一致）。
+本轮补上读面对偶（纯加法）：
+
+- `window.getState` 新增 `focused` 键（bool），缺属性句柄默认 False（与
+  fullscreen/maximized 的保守语义一致）；
+- 焦点语义与后端约定一致：`focused` 指该窗口当前持有键盘焦点
+  （非模态焦点）；
+- 新增 `tests/test_window_state_keys.py`（5 条判据）——把 getState 的
+  **完整键集**钉死为精确集合（无静默增减），后续任何加键都必须在此
+  更新，避免漂移。
+
+**测试**（`tests/test_window_state_keys.py` 5 条 + labels 精确断言更新，
+RED→GREEN，变异自证）：
+focused 双态反映、缺属性句柄默认 False；maximized 双态（0.2.107 的判据
+并入此模块统一管理）；**整字典键集精确断言**（防未来漂移）。
+
+全量：`1548 passed, 2 skipped`（0.2.107 基线）→ 加 5 条后 `1553 passed, 2 skipped`。
+
+## 0.2.107

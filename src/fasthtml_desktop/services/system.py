@@ -246,6 +246,9 @@ class SystemService:
                 # maximized flag window_state.restore has honoured since
                 # 0.2.42 (it stored it on save but never exposed it live).
                 "maximized": bool(getattr(target, "maximized", False)),
+                # 0.2.108: focused — the readable dual of the persisted
+                # maximized flag (same conservative getattr-false fallback).
+                "focused": bool(getattr(target, "focused", False)),
                 "monitor": self._hosting_monitor_index(target)}
 
     @staticmethod
