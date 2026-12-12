@@ -11,9 +11,11 @@ so this plugin follows Tauri's own model — an **explicit command allowlist**:
     ProcessPlugin(commands=["git", "ffmpeg"])   # the app declares its tools
     process.run   {command, args?, cwd?, env?, timeoutS?}
         -> {"code", "stdout", "stderr"}
-    process.spawn {command, args?, cwd?, env?}  -> {"id", "pid"}
+    process.spawn {command, args?, cwd?, env?, stdin?}  -> {"id", "pid"}
     process.poll  {id}                          -> {"running", "exitCode"[, "stdout","stderr"]}
     process.kill  {id}                          -> {"killed": bool}
+    process.writeStdin {id, data}             -> {"written": n}     (0.2.84)
+    process.closeStdin {id}                   -> {"closed": bool}
     process.capability                        -> {"available", "commands"}
 
 Spawned children stream live (0.2.81): ``process.stdout`` / ``process.stderr``
@@ -62,10 +64,15 @@ def _default_runner(argv, cwd, env, timeout_s):
     return completed.returncode, completed.stdout, completed.stderr
 
 
-def _default_spawner(argv, cwd, env):
-    """Start *argv* with piped streams (read live by the plugin's reader threads)."""
+def _default_spawner(argv, cwd, env, stdin_mode="devnull"):
+    """Start *argv* with piped streams (read live by the plugin's reader threads).
+
+    ``stdin_mode="pipe"`` wires a writable stdin (see ``writeStdin``);
+    anything else leaves stdin as DEVNULL (0.2.79 behaviour, unchanged).
+    """
     return subprocess.Popen(
         argv, cwd=cwd, env=env,
+        stdin=subprocess.PIPE if stdin_mode == "pipe" else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -111,6 +118,8 @@ class ProcessPlugin(Plugin):
             "spawn": self._spawn,
             "poll": self._poll,
             "kill": self._kill,
+            "writeStdin": self._write_stdin,
+            "closeStdin": self._close_stdin,
         }
 
     def on_event(self, event: str, *args: Any) -> None:
@@ -242,14 +251,21 @@ class ProcessPlugin(Plugin):
         resolved, argv_rest = self._argv(kwargs, args)
         cwd = self._validate_cwd(kwargs.get("cwd"))
         env = self._validate_env(kwargs.get("env"))
+        # 0.2.84: opt-in stdin pipe. Absent/"devnull" keeps 0.2.79 behaviour
+        # (stdin discarded); "pipe" wires a writable stdin for writeStdin.
+        stdin_mode = kwargs.get("stdin", "devnull")
+        if stdin_mode not in ("pipe", "devnull"):
+            raise BridgeError(
+                "INVALID_PARAMS", f"stdin 必须是 'pipe' 或 'devnull'，得到 {stdin_mode!r}")
         try:
-            handle = self._spawner([resolved, *argv_rest], cwd, env)
+            handle = self._spawner([resolved, *argv_rest], cwd, env, stdin_mode)
         except Exception as exc:
             raise BridgeError("PROCESS_FAILED", f"子进程启动失败：{exc}") from exc
         entry: dict[str, Any] = {
             "handle": handle,
             "stdout": deque(maxlen=200),
             "stderr": deque(maxlen=200),
+            "stdin": getattr(handle, "stdin", None),
         }
         with self._lock:
             child_id = self._next_id
@@ -340,3 +356,37 @@ class ProcessPlugin(Plugin):
         with self._lock:
             self._children.pop(child_id, None)
         return {"killed": killed}
+
+    # --- stdin (0.2.84) -------------------------------------------------------------------
+
+    def _write_stdin(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        _child_id, entry = self._child(kwargs.get("id", args[0] if args else None))
+        data = kwargs.get("data", args[1] if len(args) > 1 else None)
+        if not isinstance(data, str):
+            raise BridgeError("INVALID_PARAMS", f"data 必须是字符串，得到 {data!r}")
+        stream = entry.get("stdin")
+        if stream is None:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                "该子进程未以 stdin='pipe' 启动，没有可写的标准输入"
+                "（spawn 时传 stdin: 'pipe'）",
+            )
+        payload = data.encode("utf-8")
+        try:
+            stream.write(payload)
+            stream.flush()
+        except (BrokenPipeError, OSError) as exc:
+            raise BridgeError("PROCESS_FAILED", f"写入子进程标准输入失败：{exc}") from exc
+        return {"written": len(payload)}
+
+    def _close_stdin(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        _child_id, entry = self._child(kwargs.get("id", args[0] if args else None))
+        stream = entry.get("stdin")
+        if stream is None:
+            return {"closed": False}
+        try:
+            stream.close()
+        except Exception:
+            pass
+        entry["stdin"] = None
+        return {"closed": True}

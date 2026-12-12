@@ -88,6 +88,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.84（2026-12-12）— `process.spawn` stdin 喂入（深化）
+
+**对标发现（生态位深化）**：spawn 的子进程此前没有标准输入通道，
+交互式工具无法驱动。本轮加 opt-in stdin pipe（默认 DEVNULL 不变）。
+
+**本轮改动**：`spawn {…, stdin: "pipe"}` + `writeStdin`/`closeStdin`；
+坏模式启动前拒绝；死管道写是 PROCESS_FAILED；真实子进程端到端验证。
+
+**判据**：`tests/test_process_stdin.py` 8 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.83（2026-12-12）— `fs.watch` 防抖合并（深化）
 
 **对标发现（生态位深化）**：轮询监听下一次保存会触发多次中间态事件，

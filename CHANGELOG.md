@@ -2,6 +2,32 @@
 
 # Changelog
 
+## 0.2.84 — `process.spawn` stdin 喂入（深化：可写标准输入的交互式子进程）（2026-12-12）
+
+**生态位深化**：spawn 的子进程此前没有标准输入通道（DEVNULL），交互式工具
+（REPL、过滤器、密码输入类管道）无法驱动。本轮加 opt-in stdin pipe：
+`spawn {…, stdin: "pipe"}` 打开可写 stdin，`writeStdin` 喂入、`closeStdin`
+关闭（EOF）。默认（不传或 `"devnull"`）与 0.2.79 逐字一致。
+
+**改动**（`plugins/process_plugin.py` 扩展）：
+- spawner 签名加 `stdin_mode` 参数（`"pipe"`/`"devnull"`，默认后者）；
+  默认 spawner 据此选 PIPE/DEVNULL；
+- `writeStdin {id, data}`：data 必须为字符串（UTF-8 编码写出并 flush，
+  返回字节数）；未以 pipe 启动 → `INVALID_PARAMS` 点名修法；
+  写到已关闭管道 → `PROCESS_FAILED`；
+- `closeStdin {id}`：关闭管道送 EOF（无管道时诚实回 `{"closed": false}`）；
+- 坏 stdin 模式在**启动任何进程之前**拒绝。
+
+**测试**（`tests/test_process_stdin.py` 8 条判据，RED→GREEN，变异自证）：
+pipe 模式全生命周期（spawn 收到 pipe → 写 → 关 → 再写拒）；
+无 pipe 时 writeStdin 拒且点名 pipe、closeStdin 诚实 False；
+坏 stdin 模式零启动拒绝；坏 data 类型拒；未知 id NOT_FOUND；
+死管道写 → PROCESS_FAILED；中文 UTF-8 编码精确；
+**真实子进程端到端**（python 子进程读一行、回显经流到达、close 后退出、
+poll 尾巴含回显）。
+
+全量：`1364 passed, 2 skipped`（0.2.83 基线）→ 加 8 条后 `1372 passed, 2 skipped`。
+
 ## 0.2.83 — `fs.watch` 防抖合并（深化：静默窗口内多次变更合为一次事件）（2026-12-12）
 
 **生态位深化**：轮询监听下，一次保存可能触发多次中间态事件（写一半、

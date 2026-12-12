@@ -72,7 +72,8 @@ class _Spawner:
         self.child = child if child is not None else _FakeChild()
         self.calls: list[tuple] = []
 
-    def __call__(self, argv, cwd, env):
+    def __call__(self, argv, cwd, env, stdin_mode="devnull"):
+        self.stdin_mode = stdin_mode
         self.calls.append((list(argv), cwd, env))
         return self.child
 
