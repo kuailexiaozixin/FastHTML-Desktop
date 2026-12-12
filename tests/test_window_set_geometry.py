@@ -55,9 +55,12 @@ class _FakeWindow:
 
 
 @pytest.fixture
-def app(settings):
+def app(settings, monkeypatch):
     a = Application(settings)
     a.window = _FakeWindow()          # primary
+    # 0.2.100: a maximal fake screen by default, so setSize's host-screen
+    # clamp never fires unless a test installs its own smaller screen.
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 16384, 16384)])
     return a
 
 
@@ -69,7 +72,8 @@ def _call(a, method, params=None):
 
 def test_set_size_resizes_the_primary(app):
     res = _call(app, "window.setSize", {"width": 1280, "height": 720})
-    assert res["ok"] and res["data"] == {"persisted": True}, res
+    assert res["ok"] and res["data"] == {"persisted": True, "clamped": False,
+                                          "width": 1280, "height": 720}, res
     assert app.window.resizes == [(1280, 720)]
     # and getState reflects it (read/write coherence)
     state = _call(app, "window.getState")["data"]
@@ -195,7 +199,8 @@ def test_window_group_now_has_twelve_commands(settings):
 def test_set_size_persists_immediately_without_a_close(app):
     """The new size is on disk NOW — a crash before close cannot lose it."""
     res = _call(app, "window.setSize", {"width": 1440, "height": 900})
-    assert res["data"] == {"persisted": True}, res
+    assert res["data"] == {"persisted": True, "clamped": False,
+                            "width": 1440, "height": 900}, res
     stored = app.window_state_manager().read()
     assert stored is not None and stored["width"] == 1440 and stored["height"] == 900, stored
 
@@ -212,7 +217,8 @@ def test_write_through_uses_the_labels_own_key(app, settings):
     app.open_window(secondary, label="aux")
     res = _call(app, "window.setSize",
                 {"width": 640, "height": 480, "window": "aux"})
-    assert res["data"] == {"persisted": True}, res
+    assert res["data"] == {"persisted": True, "clamped": False,
+                            "width": 640, "height": 480}, res
     assert app.storage.get("__forge_window_state:aux") is not None
     assert app.storage.get("__forge_window_state") is None   # primary untouched
 
@@ -226,15 +232,17 @@ def test_persisted_geometry_survives_into_a_fresh_application(app, settings):
     assert restored is not None and restored["width"] == 1600, restored
 
 
-def test_without_a_persister_the_move_happens_but_reports_unpersisted(settings):
+def test_without_a_persister_the_move_happens_but_reports_unpersisted(settings, monkeypatch):
     """Standalone SystemService (no Application wiring): resize happens,
     persisted=False is reported honestly."""
     from fasthtml_desktop.services.system import SystemService
 
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 16384, 16384)])
     fake = _FakeWindow()
     svc = SystemService(settings, lambda: fake)
     result = svc.set_window_size(width=1024, height=768)
-    assert result == {"persisted": False}, result
+    assert result == {"persisted": False, "clamped": False,
+                      "width": 1024, "height": 768}, result
     assert fake.resizes == [(1024, 768)]
 
 
@@ -245,7 +253,8 @@ def test_storage_failure_reports_unpersisted_but_still_resizes(app, monkeypatch)
 
     monkeypatch.setattr(app.storage, "set", _explode)
     res = _call(app, "window.setSize", {"width": 1024, "height": 768})
-    assert res["ok"] and res["data"] == {"persisted": False}, res
+    assert res["ok"] and res["data"] == {"persisted": False, "clamped": False,
+                                                     "width": 1024, "height": 768}, res
     assert app.window.resizes == [(1024, 768)]
 
 
@@ -552,3 +561,54 @@ def test_set_monitor_is_gated_with_the_window_group(settings):
     app = Application(settings, core_api=["storage"])
     res = app.bridge.call("window.setMonitor", {"monitor": 0})
     assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+# --- setSize host-screen clamp (0.2.100) ----------------------------------------------------
+
+def test_set_size_clamps_to_the_hosting_screen(app, monkeypatch):
+    """Oversized vs the host screen: resized, clamped, resized again — reported."""
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    app.window.x, app.window.y = 100, 100
+    res = _call(app, "window.setSize", {"width": 4000, "height": 3000})
+    assert res["ok"], res
+    assert res["data"]["clamped"] is True, res["data"]
+    assert res["data"]["width"] == 1920 and res["data"]["height"] == 1080, res["data"]
+    assert app.window.resizes == [(4000, 3000), (1920, 1080)], app.window.resizes
+
+
+def test_set_size_within_bounds_is_not_clamped(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    res = _call(app, "window.setSize", {"width": 1280, "height": 720})
+    assert res["data"]["clamped"] is False, res["data"]
+    assert app.window.resizes == [(1280, 720)], app.window.resizes
+
+
+def test_set_size_clamps_against_the_screen_the_center_is_on(app, monkeypatch):
+    """Two screens: the clamp uses the CENTER-hosting screen (post-resize)."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1280, 720),          # smaller second screen
+    ])
+    app.window.x, app.window.y = 2100, 100     # center on the small screen
+    res = _call(app, "window.setSize", {"width": 2000, "height": 900})
+    assert res["data"]["clamped"] is True, res["data"]
+    assert (res["data"]["width"], res["data"]["height"]) == (1280, 720), res["data"]
+
+
+def test_set_size_without_screens_keeps_the_requested_size(app, monkeypatch):
+    """No screens to fit against: size stands, clamped=False, no error."""
+    _install_fake_webview(monkeypatch, [])
+    res = _call(app, "window.setSize", {"width": 4000, "height": 3000})
+    assert res["ok"], res
+    assert res["data"]["clamped"] is False, res["data"]
+    assert (res["data"]["width"], res["data"]["height"]) == (4000, 3000), res["data"]
+    assert app.window.resizes == [(4000, 3000)], app.window.resizes
+
+
+def test_clamped_size_is_what_gets_persisted(app, monkeypatch):
+    """Write-through stores the CLAMPED size (restore re-accepts it unchanged)."""
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    res = _call(app, "window.setSize", {"width": 4000, "height": 3000})
+    assert res["data"]["persisted"] is True, res["data"]
+    stored = app.window_state_manager().read()
+    assert (stored["width"], stored["height"]) == (1920, 1080), stored

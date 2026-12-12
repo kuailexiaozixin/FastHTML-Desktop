@@ -43,6 +43,19 @@ _WINDOW_MIN_SIDE = 120
 _WINDOW_MAX_SIDE = 16384
 
 
+def clamp_size(width: int, height: int, screen_w: int, screen_h: int) -> tuple[int, int]:
+    """Clamp a size to a screen (0.2.100), the ONE clamp rule of the framework.
+
+    Both restore-on-open and ``window.setSize`` (via the service) fit the
+    window inside its host screen with the same formula — a size clamped
+    here is a size restore re-accepts unchanged (idempotent). The minimum
+    side wins over a tiny screen: a 100px-wide virtual display still gets
+    a 120px window rather than an unusable one.
+    """
+    return (min(width, max(_WINDOW_MIN_SIDE, screen_w)),
+            min(height, max(_WINDOW_MIN_SIDE, screen_h)))
+
+
 class WindowStateManager:
     """Persist and restore the live window's geometry (width/height/x/y/maximized).
 
@@ -126,8 +139,7 @@ class WindowStateManager:
             return
         if screen_w <= 0 or screen_h <= 0:
             return
-        width = min(state["width"], max(_WINDOW_MIN_SIDE, screen_w))
-        height = min(state["height"], max(_WINDOW_MIN_SIDE, screen_h))
+        width, height = clamp_size(state["width"], state["height"], screen_w, screen_h)
         window_kw["width"] = width
         window_kw["height"] = height
         if "x" in state and "y" in state:

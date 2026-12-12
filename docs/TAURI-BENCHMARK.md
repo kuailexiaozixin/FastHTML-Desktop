@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.100（2026-12-12）— setSize 按宿主屏边界 clamp（深化）
+
+**对标发现（生态位深化）**：`setSize` 此前只做参数校验，把超大尺寸写到
+小屏上窗口大半出屏；恢复时会 clamp、写时不会，语义不一致。
+
+**本轮改动**：抽 `window_state.clamp_size` 为框架唯一 clamp 公式
+（restore 与 setSize 共用）；setSize 按新中心宿主屏二次 resize 到屏内，
+回报 `{persisted, clamped, width, height}`；无屏时保持请求尺寸。
+
+**判据**：`tests/test_window_set_geometry.py` +5 条（另更新返回形状断言）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.99（2026-12-12）— `window.setMonitor`（深化：窗口居中移到指定显示器）
 
 **对标发现（生态位深化）**：能查「在哪块屏」却不能「去哪块屏」——

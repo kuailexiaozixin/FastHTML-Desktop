@@ -358,8 +358,24 @@ class SystemService:
         w = _geometry_dimension(width, "width", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
         h = _geometry_dimension(height, "height", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
         target.resize(w, h)
+        # 0.2.100: fit inside the hosting screen (same clamp restore() uses).
+        # The hosting screen is read AFTER the resize (center may have moved);
+        # when screens are unavailable the requested size stands unclamped.
+        clamped = False
+        try:
+            from ..window_state import clamp_size
+
+            monitor = self.get_window_monitor(window)
+            cw, ch = clamp_size(w, h, monitor["width"], monitor["height"])
+            if (cw, ch) != (w, h):
+                w, h = cw, ch
+                clamped = True
+                target.resize(w, h)
+        except Exception:
+            pass    # no screens / broken geometry: the requested size stands
         # 0.2.92: write-through — a crash before close no longer loses this size.
-        return {"persisted": self._persist_geometry(target, window)}
+        return {"persisted": self._persist_geometry(target, window),
+                "clamped": clamped, "width": w, "height": h}
 
     def set_window_position(self, x: Any = None, y: Any = None, window: str = "") -> dict[str, Any]:
         target = self._resolve_window(window)

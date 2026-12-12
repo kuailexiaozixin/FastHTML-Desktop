@@ -2,6 +2,27 @@
 
 # Changelog
 
+## 0.2.100 — setSize 按宿主屏边界 clamp（深化：几何写入的正确性边界）（2026-12-12）
+
+**生态位深化**：`setSize` 此前只做参数校验（[120,16384]），把 4000×3000
+写到 1920×1080 的屏上窗口大半出屏——恢复时会被 clamp、写时不会，语义
+不一致。本轮写时就按宿主屏 clamp，且与恢复共用同一条规则：
+
+- `window_state.clamp_size(w, h, sw, sh)` 抽为框架唯一 clamp 公式
+  （`restore()` 改用之，行为逐字不变）；
+- `setSize` 先 resize、再按**新中心**判定宿主屏、超限二次 resize 到屏内，
+  回报新增 `clamped` 布尔与最终 `width`/`height`（返回形状：
+  `{persisted, clamped, width, height}`）；
+- 无屏可依时保持请求尺寸（clamped=False，不报错）；
+- 落盘的是 clamp 后的尺寸——restore 幂等重认（判据钉死）。
+
+**测试**（`tests/test_window_set_geometry.py` +5 条 clamp 判据并更新 5 处返回形状断言，RED→GREEN，变异自证）：
+超限两段 resize 与 clamped 回报、界内不触发、双屏按中心宿主 clamp、
+无屏保持原尺寸、clamp 后尺寸落盘可恢复；夹具默认装 16384×16384 假屏
+使既有边界判据不受影响。
+
+全量：`1527 passed, 2 skipped`（0.2.99 基线）→ 加 5 条后 `1532 passed, 2 skipped`。
+
 ## 0.2.99 — `window.setMonitor`（深化：把窗口居中移到指定显示器）（2026-12-12）
 
 **生态位深化**：能查「在哪块屏」（getMonitor）却不能「去哪块屏」——
