@@ -24,7 +24,14 @@ Commands (all paths confined — see ``_resolve``):
     fs.mkdir     {path}                  -> {"created": true}
     fs.remove    {path, recursive?}      -> {"removed": bool}
     fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs"}
+    fs.watch     {path, recursive?}      -> {"watchId"}   (0.2.80)
+    fs.unwatch   {watchId}               -> {"removed": bool}
+    fs.watchers                            -> [{watchId, path, recursive}]
     fs.capability                      -> {"available", "roots"}
+
+Watch (0.2.80) polls a snapshot diff on a daemon thread and emits
+``fs.changed`` {watchId, path, added, removed, modified} (POSIX relative
+paths) through the bridge; ``closing`` stops every watcher.
 
 Safety properties (each pinned by a test):
 
@@ -45,6 +52,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
+import threading
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -52,6 +61,18 @@ from ..bridge import BridgeError
 from ..plugin import Plugin
 
 _MAX_BYTES = 16 * 1024 * 1024
+_POLL_INTERVAL_S = 0.25
+
+
+class _Watcher:
+    """One polling watcher (managed by ``FilesystemPlugin``)."""
+
+    def __init__(self, watch_id: int, root: Path, recursive: bool) -> None:
+        self.watch_id = watch_id
+        self.root = root
+        self.recursive = recursive
+        self.snapshot: dict[str, tuple[bool, int, int]] = {}
+        self.stop = threading.Event()
 
 
 class FilesystemPlugin(Plugin):
@@ -66,6 +87,9 @@ class FilesystemPlugin(Plugin):
         )
         self._app: Any = None
         self._roots: list[Path] = []
+        self._watchers: dict[int, _Watcher] = {}
+        self._watch_lock = threading.RLock()
+        self._next_watch_id = 1
 
     # --- Plugin protocol --------------------------------------------------------------
 
@@ -88,7 +112,15 @@ class FilesystemPlugin(Plugin):
             "mkdir": self._mkdir,
             "remove": self._remove,
             "stat": self._stat,
+            "watch": self._watch,
+            "unwatch": self._unwatch,
+            "watchers": self._watchers_list,
         }
+
+    def on_event(self, event: str, *args: Any) -> None:
+        # 0.2.80: no watcher thread may outlive the app.
+        if event == "closing":
+            self._stop_all_watchers()
 
     # --- plumbing -----------------------------------------------------------------------
 
@@ -226,3 +258,107 @@ class FilesystemPlugin(Plugin):
             "size": info.st_size if path.is_file() else 0,
             "modifiedMs": int(info.st_mtime * 1000),
         }
+
+    # --- watch (0.2.80: polling snapshot diff, stdlib-only) --------------------------------
+
+    def _snapshot(self, root: Path, recursive: bool) -> dict[str, tuple[bool, int, int]]:
+        """``{posix_relpath: (is_dir, mtime_ns, size)}`` for *root*.
+
+        The watched root itself is not an entry; every descendant is.
+        Unreadable entries are skipped (a vanished file mid-scan is a race
+        the next poll resolves).
+        """
+        result: dict[str, tuple[bool, int, int]] = {}
+
+        def _record(p: Path) -> None:
+            try:
+                info = p.stat()
+            except OSError:
+                return
+            key = p.relative_to(root).as_posix()
+            result[key] = (p.is_dir(), info.st_mtime_ns, info.st_size if p.is_file() else 0)
+
+        if recursive:
+            for dirpath, dirnames, filenames in os.walk(root):
+                for name in dirnames + filenames:
+                    _record(Path(dirpath) / name)
+        elif root.is_dir():
+            for child in root.iterdir():
+                _record(child)
+        return result
+
+    def _scan_once(self, watcher: _Watcher) -> dict[str, Any] | None:
+        """Poll once; on change, update the snapshot and return the event payload."""
+        fresh = self._snapshot(watcher.root, watcher.recursive)
+        old = watcher.snapshot
+        if fresh == old:
+            return None
+        added = sorted(set(fresh) - set(old))
+        removed = sorted(set(old) - set(fresh))
+        modified = sorted(k for k in fresh.keys() & old.keys() if fresh[k] != old[k])
+        watcher.snapshot = fresh
+        if not (added or removed or modified):   # pragma: no cover - fresh != old implies a diff
+            return None
+        return {
+            "watchId": watcher.watch_id,
+            "path": str(watcher.root),
+            "added": added,
+            "removed": removed,
+            "modified": modified,
+        }
+
+    def _watch_loop(self, watcher: _Watcher) -> None:
+        while not watcher.stop.wait(_POLL_INTERVAL_S):
+            try:
+                payload = self._scan_once(watcher)
+            except Exception:
+                continue    # a scan failure must never kill the watcher thread
+            if payload is not None and self._app is not None:
+                try:
+                    self._app.bridge.emit("fs.changed", payload)
+                except Exception:
+                    pass    # 0.2.30: the emit path never raises into a thread
+
+    def _watch(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        path = self._resolve(kwargs.get("path", args[0] if args else None))
+        recursive = kwargs.get("recursive", args[1] if len(args) > 1 else False)
+        if not isinstance(recursive, bool):
+            raise BridgeError("INVALID_PARAMS", f"recursive 必须是布尔值，得到 {recursive!r}")
+        if not path.exists():
+            raise BridgeError("NOT_FOUND", f"路径不存在：{path}")
+        if not path.is_dir():
+            raise BridgeError("INVALID_PARAMS", f"watch 只支持目录，得到文件：{path}")
+        watcher = _Watcher(0, path, recursive)
+        watcher.snapshot = self._snapshot(path, recursive)
+        with self._watch_lock:
+            watcher.watch_id = self._next_watch_id
+            self._next_watch_id += 1
+            self._watchers[watcher.watch_id] = watcher
+        threading.Thread(target=self._watch_loop, args=(watcher,),
+                         daemon=True, name=f"fasthtml-fs-watch-{watcher.watch_id}").start()
+        return {"watchId": watcher.watch_id}
+
+    def _unwatch(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        watch_id = kwargs.get("watchId", kwargs.get("id", args[0] if args else None))
+        if isinstance(watch_id, bool) or not isinstance(watch_id, int):
+            raise BridgeError("INVALID_PARAMS", f"watchId 必须是整数，得到 {watch_id!r}")
+        with self._watch_lock:
+            watcher = self._watchers.pop(watch_id, None)
+        if watcher is None:
+            return {"removed": False}
+        watcher.stop.set()
+        return {"removed": True}
+
+    def _watchers_list(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        with self._watch_lock:
+            return [
+                {"watchId": w.watch_id, "path": str(w.root), "recursive": w.recursive}
+                for w in sorted(self._watchers.values(), key=lambda x: x.watch_id)
+            ]
+
+    def _stop_all_watchers(self) -> None:
+        with self._watch_lock:
+            watchers = list(self._watchers.values())
+            self._watchers.clear()
+        for watcher in watchers:
+            watcher.stop.set()

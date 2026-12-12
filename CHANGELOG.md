@@ -2,6 +2,31 @@
 
 # Changelog
 
+## 0.2.80 — `fs.watch` 文件监听（深化：轮询快照 diff，补齐 fs 插件的监听面）（2026-12-12）
+
+**生态位深化**：`fs.watch` 是 Tauri fs 插件的标准监听面，此前没有。
+没有原生 watcher 依赖（watchdog 不入册），故用纯标准库轮询快照：
+`os.walk`/`iterdir` 建 `{relpath: (is_dir, mtime_ns, size)}` 快照，
+daemon 线程每 0.25s diff 一次，变化经桥 emit `fs.changed`
+`{watchId, path, added, removed, modified}`（POSIX 相对路径）。
+
+**改动**（`plugins/filesystem_plugin.py` 扩展，非新插件）：
+- `fs.watch {path, recursive?}` → `{watchId}`；`fs.unwatch {watchId}` →
+  `{removed}`；`fs.watchers` → 当前监听列表；
+- 路径仍走同一根限定（watch 越界与普通命令同拒）；只支持目录
+  （文件路径 `INVALID_PARAMS`，缺失 `NOT_FOUND`）；
+- **emit 永不抛**进轮询线程（0.2.30 纪律）；扫描失败跳过本轮、线程不死；
+- **`closing` 停全部 watcher**（无线程泄漏）；unwatch 幂等；
+- `_scan_once` 可单步驱动（测试确定性来源，也是本轮的测试缝设计）。
+
+**测试**（`tests/test_filesystem_watch.py` 14 条判据，RED→GREEN，变异自证）：
+watch 生命周期五判据（启停/列表/id 递增/closing 全停/坏 id）；
+scan diff 四判据（新增/修改/删除/嵌套可见性，flat vs recursive 对照）；
+校验四判据（缺失 NOT_FOUND、文件 INVALID_PARAMS、坏 recursive、越界）；
+**真实轮询线程端到端**（写文件后 5s 内收到 `fs.changed`，有界等待不 flake）。
+
+全量：`1319 passed, 2 skipped`（0.2.79 基线）→ 加 14 条后 `1333 passed, 2 skipped`。
+
 ## 0.2.79 — 第十二个官方插件 `ProcessPlugin`（生态深化：子进程能力，命令白名单模型）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `process`/`shell` 让 JS 驱动辅助二进制；

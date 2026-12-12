@@ -88,6 +88,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.80（2026-12-12）— `fs.watch` 文件监听（深化：轮询快照 diff）
+
+**对标发现（生态位深化）**：`fs.watch` 是 Tauri fs 插件的标准监听面，此前没有。
+
+**本轮改动**：`FilesystemPlugin` 扩展 watch/unwatch/watchers 三命令 +
+`fs.changed` 事件；纯标准库轮询快照（0.25s，daemon 线程），emit 不抛、
+closing 全停。原生 watcher（watchdog）不入册。
+
+**判据**：`tests/test_filesystem_watch.py` 14 条（含真实线程端到端）。
+**差距变化**：`gap_open` 仍为 0（深化项），fs 插件监听面补齐。
+
 ### 0.2.79（2026-12-12）— 第十二个官方插件：子进程（命令白名单模型）
 
 **对标发现（生态位深化）**：Tauri 的 `process`/`shell` 让 JS 驱动辅助
