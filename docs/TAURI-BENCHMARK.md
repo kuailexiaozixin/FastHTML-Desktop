@@ -88,6 +88,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.93（2026-12-12）— `system.getAppInfo` 富化（深化）
+
+**对标发现（生态位深化）**：`getAppInfo` 此前只有身份三件套；窗口数、
+label、插件清单都要绕道别的面取。
+
+**本轮改动**：加 `windows` / `windowLabels`（主窗口强制前置）/ `plugins`
+三键（经与 geometry persister 同形的 provider seam 注入，历史键不变）。
+
+**判据**：`tests/test_system_get_app_info.py` 8 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.92（2026-12-12）— 几何写入即时落盘（深化：write-through）
 
 **对标发现（生态位深化）**：setSize/setPosition 此前只改窗口、几何等

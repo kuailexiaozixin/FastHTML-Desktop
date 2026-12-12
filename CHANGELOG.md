@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 0.2.93 — `system.getAppInfo` 富化（深化：窗口计数/标签 + 插件清单）（2026-12-12）
+
+**生态位深化**：`getAppInfo` 此前只回身份三件套（name/version/frameworkVersion）——
+JS 侧想知道「现在几个窗口、都有哪些插件」只能绕道别的面。本轮加三个键
+（纯加法，历史键逐字不变）：
+
+- `windows`：注册表窗口数（无注册表时按主窗口存在与否 1/0）；
+- `windowLabels`：label 列表，**主窗口强制前置**（与注册顺序无关）；
+- `plugins`：已注册第三方插件命名空间（经新 setter seam 注入，
+  provider 抛错时降级为空列表，绝不炸 getAppInfo）。
+
+**测试**（`tests/test_system_get_app_info.py` 8 条判据，RED→GREEN，变异自证）：
+历史键逐字不变；独立服务三态（无窗口 0/有窗口 1·[main]/provider 抛错降级/
+provider 生效）；Application 接线两态（插件清单 sql、双窗口计数与标签）；
+**主窗口后注册时仍前置**（顺序强制判据）。
+
+全量：`1467 passed, 2 skipped`（0.2.92 基线）→ 加 8 条后 `1475 passed, 2 skipped`。
+
 ## 0.2.92 — 几何写入即时落盘（深化：write-through 持久化，崩溃不丢几何）（2026-12-12）
 
 **生态位深化**：0.2.91 的 setSize/setPosition 只改窗口、几何要等 closing

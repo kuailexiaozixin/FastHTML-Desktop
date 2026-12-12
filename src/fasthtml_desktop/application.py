@@ -194,6 +194,8 @@ class Application:
         # 0.2.92: geometry write-through persistence (window.setSize/Position
         # persist immediately, not only on close).
         self.system.set_geometry_persister(self.window_state_manager)
+        # 0.2.93: get_app_info reports the live plugin names.
+        self.system.set_plugins_provider(lambda: list(self.plugin_names))
         # 0.2.52: and lets the capability gate narrow per window. The global
         # set is the one resolved above from core_api / [capabilities]; a
         # per-window entry REPLACES it for that label (the only way to narrow).

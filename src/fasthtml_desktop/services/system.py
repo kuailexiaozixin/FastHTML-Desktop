@@ -79,12 +79,50 @@ class SystemService:
         # (label -> WindowStateManager). Absent => geometry writes report
         # persisted=False (the resize/move still happens).
         self._geometry_persister: Any = None
+        # 0.2.93: plugin-names provider for get_app_info, installed by
+        # Application. Absent => plugins reports [] (the service cannot see
+        # the Application's plugin list on its own).
+        self._plugins_provider: Any = None
 
-    def get_app_info(self) -> dict[str, str]:
+    def get_app_info(self) -> dict[str, Any]:
+        """App identity plus runtime shape (0.2.93 enrichment).
+
+        The historical keys (``name`` / ``version`` / ``frameworkVersion``)
+        are unchanged; three additive keys report the live shape:
+        ``windows`` (registered window count), ``windowLabels`` (their
+        labels, primary first when present) and ``plugins`` (the registered
+        third-party plugin namespaces, via the installed provider).
+        """
+        registry = getattr(self, "_window_registry", None)
+        if registry is not None:
+            labels = list(registry.labels())
+            primary_label = registry.primary_label
+            if primary_label and primary_label in labels:
+                labels.remove(primary_label)
+                labels.insert(0, primary_label)
+            window_count = len(labels)
+            window_labels = labels
+        else:
+            has_window = self._window() is not None
+            window_count = 1 if has_window else 0
+            if has_window:
+                from ..windows import PRIMARY_LABEL
+                window_labels = [PRIMARY_LABEL]
+            else:
+                window_labels = []
+        plugins: list[str] = []
+        if self._plugins_provider is not None:
+            try:
+                plugins = list(self._plugins_provider())
+            except Exception:
+                plugins = []
         return {
             "name": self.settings.project.name,
             "version": self.settings.project.version,
             "frameworkVersion": self.settings.framework.python,
+            "windows": window_count,
+            "windowLabels": window_labels,
+            "plugins": plugins,
         }
 
     @staticmethod
@@ -277,6 +315,14 @@ class SystemService:
         (the resize/move itself always happens).
         """
         self._geometry_persister = provider
+
+    def set_plugins_provider(self, provider: Any) -> None:
+        """Install the plugin-names provider for ``get_app_info`` (0.2.93).
+
+        ``provider()`` returns the registered third-party plugin namespaces;
+        absent, ``get_app_info`` reports ``plugins: []``.
+        """
+        self._plugins_provider = provider
 
     def _persist_geometry(self, target: Any, label: str) -> bool:
         """Best-effort write-through of *target*'s live geometry. Never raises."""
