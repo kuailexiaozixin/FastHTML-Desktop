@@ -2,6 +2,32 @@
 
 # Changelog
 
+## 0.2.67 — PyInstaller spec 模板插件化（"任意功能都插件化"的第七站：打包 spec）（2026-12-12）
+
+**打包面插件化**：`.spec` 文件此前是 `create_spec` 里的一整段手写 f-string——
+需要换 spec 的应用（额外 hook、different layout、不同 exclude）只能改框架源码。
+本轮 spec 文本生成变为模板插件，`create_spec` 只留数据收集半边。
+
+**改动**：
+- 新增 `pkg/spec_template_plugin.py`：
+  - `SpecContext` dataclass（settings/root/entry/datas/hidden/system/icon/console，frozen）；
+  - `SpecTemplatePlugin(Plugin)` 基类（`render(ctx) -> str`，基类抛带类名的 `NotImplementedError`）；
+  - `DefaultSpecTemplate` 逐字节复刻旧 f-string 的全部三平台分支（运行时三参分别 golden 对比）；
+  - 注册表 + `register_spec_template()`（0.2.32 纪律：名字、render 可调用、重名拒、蹲占 `default` 拒）；
+  - `find_spec_template()`：未知名字抛错**点名可用模板**，绝不静默回退默认版；
+- `create_spec(root, settings, console, template=None)`：数据收集（datas/hidden/icon 校验）不变，
+  文本委托模板；解析优先级：显式参数 > `[packaging] specTemplate` > `default`；
+- `settings.py`：`PackagingSettings.spec_template` + `[packaging] specTemplate` 登记
+  （类型在 load 校验，存在性在 build 校验——模板可以由第三方注册，load 不能拒未知名字）。
+
+**测试**（`tests/test_spec_template_plugins.py` 20 条判据，RED→GREEN，变异自证）：
+**golden 字节对比**（三平台参数化，与旧 f-string 逐字相等）；create_spec 与默认模板一致；
+第三方模板被真正使用（标记行）；`[packaging] specTemplate` 从配置选用；显式参数优先于配置；
+未知模板名失败且点名可用列表（绝不静默回退）；注册验证四态；settings 解析三态
+（空/非字符串拒/_KNOWN_TABLES 同步）。
+
+全量：`1052 passed, 2 skipped`（0.2.66 基线）→ 加 20 条后 `1072 passed, 2 skipped`。
+
 ## 0.2.66 — 打包格式插件化（"任意功能都插件化"的第六站：打包器支持面）（2026-12-12）
 
 **顶层规则延续**：打包格式（deb / appimage / rpm / windows / macos）此前

@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.67（2026-12-12）— PyInstaller spec 模板插件化（"任意功能都插件"第七站）
+
+**对标发现（生态位收尾）**：`.spec` 文件此前是 `create_spec` 里的一整段
+手写 f-string；需要换 spec 的应用只能改框架源码。
+
+**本轮改动**：`pkg/spec_template_plugin.py` 的 `SpecTemplatePlugin` +
+`DefaultSpecTemplate`（逐字节复刻旧 f-string，golden 三平台对比）；`create_spec`
+只留数据收集半边，文本委托模板；`[packaging] specTemplate` 选择模板，
+未知名字在构建期点名可用列表失败（不静默回退）。
+
+**判据**：`tests/test_spec_template_plugins.py` 20 条。
+**差距变化**：`gap_open` 仍为 0（深化项），打包 spec 由「框架写死」变为
+「插件模板驱动」。
+
 ### 0.2.66（2026-12-12）— 打包格式插件化（"任意功能都插件"第六站）
 
 **对标发现（生态位收尾）**：打包格式（deb/appimage/rpm/windows/macos）

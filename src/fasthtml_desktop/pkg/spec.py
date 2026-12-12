@@ -21,7 +21,16 @@ def create_entry(root: Path) -> Path:
     return entry
 
 
-def create_spec(root: Path, settings: Settings, console: bool) -> Path:
+def create_spec(root: Path, settings: Settings, console: bool, template: str | None = None) -> Path:
+    """Generate ``build/cache/forge.spec``.
+
+    0.2.67: the TEXT is rendered by a spec-template plugin
+    (``pkg/spec_template_plugin.py``); this function keeps the data
+    collection half (datas / hidden / icon checks) identical to before.
+    ``template`` resolves explicitly > ``[packaging] specTemplate`` >
+    built-in ``default``; an unknown name fails listing the available
+    templates rather than silently producing a spec the user did not ask for.
+    """
     cache = root / "build" / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     spec_path = cache / "forge.spec"
@@ -47,38 +56,15 @@ def create_spec(root: Path, settings: Settings, console: bool) -> Path:
     # js and the platform backends (hand-adding it is explicitly discouraged).
     hidden = list(settings.python.modules)
 
-    if system == "Linux":
-        executable = f"""exe = EXE(
-    pyz, a.scripts, a.binaries, a.datas, [],
-    name={settings.project.name!r}, debug=False, console={console!r}, icon={str(icon)!r},
-)
-"""
-        bundle = ""
-    else:
-        executable = f"""exe = EXE(
-    pyz, a.scripts, [], exclude_binaries=True,
-    name={settings.project.name!r}, debug=False, console={console!r}, icon={str(icon)!r},
-)
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, name={settings.project.name!r})
-"""
-        bundle = ""
-        if system == "Darwin":
-            bundle = f"""app = BUNDLE(
-    coll, name={str(settings.project.name + '.app')!r}, icon={str(icon)!r},
-    bundle_identifier={settings.app_id!r}, version={settings.project.version!r},
-)
-"""
-    spec_path.write_text(
-        f"""# -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
-a = Analysis([{str(entry)!r}], pathex=[{str(root)!r}], binaries=[], datas={datas!r},
-    hiddenimports={hidden!r} + collect_submodules('fasthtml'),
-    hookspath=[], hooksconfig={{}}, runtime_hooks=[],
-    excludes=['pygments.formatters.img'], noarchive=False)
-pyz = PYZ(a.pure)
-{executable}
-{bundle}
-""",
-        encoding="utf-8",
+    from .spec_template_plugin import SpecContext, find_spec_template
+
+    chosen = template
+    if chosen is None:
+        chosen = str(getattr(getattr(settings, "packaging", None), "spec_template", "") or "")
+    plugin = find_spec_template(chosen or None)
+    ctx = SpecContext(
+        settings=settings, root=root, entry=entry, datas=datas,
+        hidden=hidden, system=system, icon=icon, console=console,
     )
+    spec_path.write_text(plugin.render(ctx), encoding="utf-8")
     return spec_path

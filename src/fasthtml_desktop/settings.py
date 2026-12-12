@@ -67,7 +67,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
     # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
     # portable format — no root, no dpkg toolchain).
-    "packaging": frozenset({"linuxFormat"}),
+    "packaging": frozenset({"linuxFormat", "specTemplate"}),
 }
 
 
@@ -235,8 +235,15 @@ class PackagingSettings:
     - ``"rpm"`` (0.2.56) — Fedora/RHEL's native package format.
     Anything else is unknown and rejected at load time (0.2.31's discipline: a
     typo must not silently fall back to a format the user did not ask for).
+
+    ``spec_template`` (0.2.67) names the PyInstaller spec-template plugin
+    (``pkg/spec_template_plugin.py``): ``"default"`` reproduces the historical
+    f-string verbatim; a third-party template may be registered by name.
+    Empty means the default. Unknown names are refused at BUILD time with the
+    available list (the registry can grow, so load time does not reject them).
     """
     linux_format: str = "deb"
+    spec_template: str = ""
 
 
 @dataclass(frozen=True)
@@ -315,6 +322,20 @@ class Settings:
                         f"[packaging] linuxFormat 只能是 deb、appimage 或 rpm，得到 {value!r}"
                     )
                 linux_format = cleaned
+
+        # 0.2.67: `[packaging] specTemplate` — the spec-template plugin name.
+        # Type-checked here; existence is checked at build time (templates can
+        # be registered by third-party code, so load time must not reject a
+        # name that will exist by build time).
+        spec_template = ""
+        if "packaging" in raw and isinstance(raw.get("packaging"), Mapping):
+            if "specTemplate" in raw["packaging"]:
+                _st = raw["packaging"]["specTemplate"]
+                if not isinstance(_st, str):
+                    raise SettingsError(
+                        f"[packaging] specTemplate 必须是字符串，得到 {_st!r}"
+                    )
+                spec_template = _st.strip()
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -426,7 +447,7 @@ class Settings:
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
-            packaging=PackagingSettings(linux_format=linux_format),
+            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template),
         )
 
     @property
