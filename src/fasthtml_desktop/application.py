@@ -191,6 +191,9 @@ class Application:
         # 0.2.50: the same registry lets the window.* API address windows by
         # label (an empty label still resolves to the primary).
         self.system.set_window_registry(self._windows)
+        # 0.2.92: geometry write-through persistence (window.setSize/Position
+        # persist immediately, not only on close).
+        self.system.set_geometry_persister(self.window_state_manager)
         # 0.2.52: and lets the capability gate narrow per window. The global
         # set is the one resolved above from core_api / [capabilities]; a
         # per-window entry REPLACES it for that label (the only way to narrow).

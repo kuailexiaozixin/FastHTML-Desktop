@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.92（2026-12-12）— 几何写入即时落盘（深化：write-through）
+
+**对标发现（生态位深化）**：setSize/setPosition 此前只改窗口、几何等
+closing 才落盘——两次 resize 之间崩溃就丢几何。
+
+**本轮改动**：`WindowStateManager.save_now()`（可回报版）+
+`SystemService` 的 persister 注入；setSize/setPosition 改回报
+`{"persisted": bool}`（先动窗口、再落盘；落盘失败不回滚）；按 label 落键。
+
+**判据**：`tests/test_window_set_geometry.py` +6 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.91（2026-12-12）— `window.setSize` / `window.setPosition`（深化：几何写入面）
 
 **对标发现（生态位深化）**：window 组此前只能读几何不能写——Tauri 的

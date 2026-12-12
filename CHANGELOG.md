@@ -2,6 +2,29 @@
 
 # Changelog
 
+## 0.2.92 — 几何写入即时落盘（深化：write-through 持久化，崩溃不丢几何）（2026-12-12）
+
+**生态位深化**：0.2.91 的 setSize/setPosition 只改窗口、几何要等 closing
+才落盘——窗口崩溃在两次 resize 之间，重启就回到旧几何。本轮写入即落盘：
+
+- `WindowStateManager.save_now(window) -> bool`：可回报的保存（save() 委托之，
+  行为不变）；None/坏 getter/存储失败皆 False，debug 日志同前；
+- `SystemService` 经 `set_geometry_persister(provider)` 注入按-label 管理器提供者
+  （Application 在构造时接线为 `window_state_manager`）；
+- setSize/setPosition 改回报 `{"persisted": bool}`：窗口先动、再落盘
+  （落盘失败不回滚也不报错，resize 照样发生）；无 persister（独立构造
+  SystemService）时诚实回 False；
+- 按 label 落各自己的键（write-through 同样分键）。
+
+**测试**（`tests/test_window_set_geometry.py` +6 条判据，RED→GREEN，变异自证）：
+setSize/setPosition 写后立即可读回；aux label 落 aux 键且主窗口键不动；
+写后未经 closing 的几何在新 Application 里可恢复（真崩溃安全）；
+无 persister 时 resize 照常但 persisted=False；存储爆炸时 persisted=False
+且 resize 不受影响、零抛错。
+返回形状变更（True→{persisted}）已同步更新 0.2.91 的两条断言。
+
+全量：`1461 passed, 2 skipped`（0.2.91 基线）→ 加 6 条后 `1467 passed, 2 skipped`。
+
 ## 0.2.91 — `window.setSize` / `window.setPosition`（深化：窗口几何写入面）（2026-12-12）
 
 **生态位深化**：window 组此前只能读几何（`window.getState`），不能写——

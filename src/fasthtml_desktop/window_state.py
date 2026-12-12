@@ -154,8 +154,21 @@ class WindowStateManager:
         reports it). All three cases are swallowed: a failed save must never
         block closing the window.
         """
+        self.save_now(window)
+
+    def save_now(self, window: Any) -> bool:
+        """Persist *window*'s geometry NOW; return whether it landed (0.2.92).
+
+        The reportable twin of :meth:`save` (which stays fire-and-forget for
+        the closing path). Same never-raises contract, but the caller learns
+        the outcome — the geometry writers (``window.setSize`` /
+        ``setPosition``) use it for write-through persistence, so a crash
+        between a resize and the eventual close no longer loses the geometry.
+        A ``None`` window is ``False`` (nothing to persist), a raising getter
+        or a failing store is ``False`` (logged at debug, as before).
+        """
         if window is None:
-            return
+            return False
         try:
             state = {
                 "width": int(window.width),
@@ -165,8 +178,10 @@ class WindowStateManager:
                 "maximized": bool(getattr(window, "maximized", False)),
             }
             self._storage.set(self.key, state)
+            return True
         except Exception:
             LOGGER.debug("FastHTML-Desktop 窗口状态保存失败", exc_info=True)
+            return False
 
 
 def create_manager(storage: JsonStorage, label: str = PRIMARY_LABEL) -> WindowStateManager:

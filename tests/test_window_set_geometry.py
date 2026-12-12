@@ -63,7 +63,7 @@ def _call(a, method, params=None):
 
 def test_set_size_resizes_the_primary(app):
     res = _call(app, "window.setSize", {"width": 1280, "height": 720})
-    assert res["ok"] and res["data"] is True, res
+    assert res["ok"] and res["data"] == {"persisted": True}, res
     assert app.window.resizes == [(1280, 720)]
     # and getState reflects it (read/write coherence)
     state = _call(app, "window.getState")["data"]
@@ -103,7 +103,7 @@ def test_set_size_error_names_the_field(app):
 
 def test_set_position_moves_the_primary(app):
     res = _call(app, "window.setPosition", {"x": -1920, "y": 1080})
-    assert res["ok"] and res["data"] is True, res
+    assert res["ok"] and res["data"] == {"persisted": True}, res
     assert app.window.moves == [(-1920, 1080)]
 
 
@@ -181,3 +181,62 @@ def test_window_group_now_has_eight_commands(settings):
         "window.toggleFullscreen", "window.close",
         "window.setSize", "window.setPosition",
     }, window_methods
+
+
+# --- write-through persistence (0.2.92) -------------------------------------------------------
+
+def test_set_size_persists_immediately_without_a_close(app):
+    """The new size is on disk NOW — a crash before close cannot lose it."""
+    res = _call(app, "window.setSize", {"width": 1440, "height": 900})
+    assert res["data"] == {"persisted": True}, res
+    stored = app.window_state_manager().read()
+    assert stored is not None and stored["width"] == 1440 and stored["height"] == 900, stored
+
+
+def test_set_position_persists_immediately(app):
+    res = _call(app, "window.setPosition", {"x": 321, "y": 654})
+    assert res["data"] == {"persisted": True}, res
+    stored = app.window_state_manager().read()
+    assert stored is not None and stored["x"] == 321 and stored["y"] == 654, stored
+
+
+def test_write_through_uses_the_labels_own_key(app, settings):
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setSize",
+                {"width": 640, "height": 480, "window": "aux"})
+    assert res["data"] == {"persisted": True}, res
+    assert app.storage.get("__forge_window_state:aux") is not None
+    assert app.storage.get("__forge_window_state") is None   # primary untouched
+
+
+def test_persisted_geometry_survives_into_a_fresh_application(app, settings):
+    """Write-through + restart: the new size is restored without any close-save."""
+    _call(app, "window.setSize", {"width": 1600, "height": 1000})
+    app2 = Application(settings)
+    app2.storage.initialize()
+    restored = app2.window_state_manager().read()
+    assert restored is not None and restored["width"] == 1600, restored
+
+
+def test_without_a_persister_the_move_happens_but_reports_unpersisted(settings):
+    """Standalone SystemService (no Application wiring): resize happens,
+    persisted=False is reported honestly."""
+    from fasthtml_desktop.services.system import SystemService
+
+    fake = _FakeWindow()
+    svc = SystemService(settings, lambda: fake)
+    result = svc.set_window_size(width=1024, height=768)
+    assert result == {"persisted": False}, result
+    assert fake.resizes == [(1024, 768)]
+
+
+def test_storage_failure_reports_unpersisted_but_still_resizes(app, monkeypatch):
+    """A throwing store must not block (or undo) the resize itself."""
+    def _explode(key, value):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(app.storage, "set", _explode)
+    res = _call(app, "window.setSize", {"width": 1024, "height": 768})
+    assert res["ok"] and res["data"] == {"persisted": False}, res
+    assert app.window.resizes == [(1024, 768)]

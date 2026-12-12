@@ -75,6 +75,10 @@ class SystemService:
         # 0.2.50: absent until Application installs it; while None, only the
         # primary window is addressable (the pre-0.2.49 behaviour).
         self._window_registry: Any = None
+        # 0.2.92: write-through persistence provider, installed by Application
+        # (label -> WindowStateManager). Absent => geometry writes report
+        # persisted=False (the resize/move still happens).
+        self._geometry_persister: Any = None
 
     def get_app_info(self) -> dict[str, str]:
         return {
@@ -215,21 +219,22 @@ class SystemService:
     # 0.2.91: geometry writers (the read side is get_window_state above).
     # Bounds mirror window_state's restore guard rails so a size written here
     # is a size restore() will accept tomorrow.
-    def set_window_size(self, width: Any = None, height: Any = None, window: str = "") -> bool:
+    def set_window_size(self, width: Any = None, height: Any = None, window: str = "") -> dict[str, Any]:
         from ..window_state import _WINDOW_MAX_SIDE, _WINDOW_MIN_SIDE
 
         target = self._resolve_window(window)
         w = _geometry_dimension(width, "width", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
         h = _geometry_dimension(height, "height", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
         target.resize(w, h)
-        return True
+        # 0.2.92: write-through — a crash before close no longer loses this size.
+        return {"persisted": self._persist_geometry(target, window)}
 
-    def set_window_position(self, x: Any = None, y: Any = None, window: str = "") -> bool:
+    def set_window_position(self, x: Any = None, y: Any = None, window: str = "") -> dict[str, Any]:
         target = self._resolve_window(window)
         px = _geometry_position(x, "x")
         py = _geometry_position(y, "y")
         target.move(px, py)
-        return True
+        return {"persisted": self._persist_geometry(target, window)}
 
     def _require_window(self) -> Any:
         window = self._window()
@@ -262,3 +267,23 @@ class SystemService:
     def set_window_registry(self, registry: Any) -> None:
         """Install the multi-window registry so window methods can address by label."""
         self._window_registry = registry
+
+    def set_geometry_persister(self, provider: Any) -> None:
+        """Install the per-label window-state provider (label -> manager) (0.2.92).
+
+        When installed, ``window.setSize`` / ``window.setPosition`` persist
+        the new geometry immediately (write-through) and report it as
+        ``{"persisted": bool}``; without it they report ``persisted: False``
+        (the resize/move itself always happens).
+        """
+        self._geometry_persister = provider
+
+    def _persist_geometry(self, target: Any, label: str) -> bool:
+        """Best-effort write-through of *target*'s live geometry. Never raises."""
+        if self._geometry_persister is None:
+            return False
+        try:
+            manager = self._geometry_persister(label or "")
+            return bool(manager.save_now(target))
+        except Exception:
+            return False
