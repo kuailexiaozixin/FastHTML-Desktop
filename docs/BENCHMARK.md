@@ -116,6 +116,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.137（2026-12-13）— `process.exit`/`poll` 等待管道排空
+
+**缺陷修复**：`handle.wait()` 只代表进程消失，不代表管道排空；旧代码此刻即
+发 `process.exit` 并允许 `poll` 回收，最后一行可能晚于终态或丢失。本轮加
+drain 栅栏：exit 有界等待排空；poll 未排空返回 draining 态不回收；运行中/
+安静/坏流/closing 杀路径不变。
+
+**判据**：`tests/test_process_stream_ordering.py` 2 条 + 进程套件。
+**差距变化**：`gap_open=0`；子进程输出时序正确性加深。
+
 ### 0.2.136（2026-12-13）— 冻结应用 Windows toast 诚实化（先验 WinRT + 修正 AUMID）
 
 **缺陷修复**：notify Windows 路线在打包应用里可能 PowerShell 可用但注册不出

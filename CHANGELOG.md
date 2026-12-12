@@ -3399,3 +3399,32 @@ build_asgi 应用窄许可/默认不应用。变异自证：把 `extra_directive
 全量：`1729 → 1737 passed, 2 skipped`。
 
 ## 0.2.135
+## 0.2.137 — `process.exit`/`poll` 等待管道排空（修复尾部输出乱序/丢失）（2026-12-13）
+
+**缺陷修复（process 插件并发审查）**：`handle.wait()` 返回只代表子进程消失，
+不代表管道已排空——内核管道缓冲区可能仍有输出，reader 线程可能正读到一半。
+旧代码此刻就发 `process.exit` 并允许 `poll` 回收，后果：最后一行可能在终态
+事件**之后**才到，或 poll 返回的尾部缺最后一拍。这与各插件「绝不静默吞」
+的纪律相悖（丢的是用户要看的输出）。
+
+**改动**（`src/fasthtml_desktop/plugins/process_plugin.py`）：
+- 每个 spawn entry 增加 `open_streams` 计数与 `pump_done` 事件（两个流
+  EOF 后置位，无流/坏流也立即置位）；
+- `_watch_exit`：进程退出后**有界等待** stream drain 再发 `process.exit`
+  （孙进程继承管道拖延 EOF 时最多等 5s，仍发 exit，不挂死）；
+- `_poll`：退出但未排空时不回收，返回 `{"running": true, "draining": true,
+  "exitCode": N}`；排空后才回收并返回含尾部的终态；
+- 运行中子进程、安静子进程、坏流、closing 全杀路径逐字节不变。
+
+**测试**（`tests/test_process_stream_ordering.py` 2 条 + 流式/进程套件全绿，
+RED→GREEN，变异自证）：慢排空 stdout 时 `process.exit` 必在 stdout 事件后；
+poll 不提前回收（返回 draining 或含 `late-line` 的尾部）。变异自证：把
+poll 的 drain 等待去掉 → 尾部丢失判据转红；恢复后零残留。
+
+**浏览器前后验证**：本轮改服务端子进程事件时序，UI 面不涉及；用同一应用实例
+前后各跑一次浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML
+CDN 的既有提示）。
+
+全量：`1737 → 1739 passed, 2 skipped`。
+
+## 0.2.136

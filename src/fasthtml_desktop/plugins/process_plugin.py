@@ -43,6 +43,7 @@ The runner/spawner are injectable, so tests never spawn a real process.
 """
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import threading
@@ -53,8 +54,16 @@ from typing import Any, Callable, Mapping
 from ..bridge import BridgeError
 from ..plugin import Plugin
 
+LOGGER = logging.getLogger(__name__)
+
 _DEFAULT_TIMEOUT_S = 10.0
 _MAX_TIMEOUT_S = 30.0
+# 0.2.137: a child exiting does NOT mean its pipes are drained. These bounds are
+# for "exited but not drained": the exit event waits for the reader threads to
+# reach EOF (bounded, because a grandchild can inherit the pipe and hold it
+# open), and poll reports a draining state instead of reaping and losing lines.
+_STREAM_DRAIN_TIMEOUT_S = 5.0
+_POLL_DRAIN_TIMEOUT_S = 1.0
 
 
 def _default_runner(argv, cwd, env, timeout_s):
@@ -266,7 +275,12 @@ class ProcessPlugin(Plugin):
             "stdout": deque(maxlen=200),
             "stderr": deque(maxlen=200),
             "stdin": getattr(handle, "stdin", None),
+            "open_streams": sum(
+                1 for name in ("stdout", "stderr") if getattr(handle, name, None) is not None),
+            "pump_done": threading.Event(),
         }
+        if entry["open_streams"] == 0:
+            entry["pump_done"].set()
         with self._lock:
             child_id = self._next_id
             self._next_id += 1
@@ -305,12 +319,30 @@ class ProcessPlugin(Plugin):
                 self._fire(event, {"id": child_id, "line": text})
         except Exception:
             pass    # a broken pipe/stream must never kill the reader silently-wrong
+        finally:
+            self._mark_pump_done(entry)
+
+    def _mark_pump_done(self, entry: dict[str, Any]) -> None:
+        """Record that one reader stream reached EOF (0.2.137)."""
+        with self._lock:
+            entry["open_streams"] = entry.get("open_streams", 0) - 1
+            if entry["open_streams"] <= 0:
+                entry.setdefault("pump_done", threading.Event()).set()
 
     def _watch_exit(self, child_id: int, entry: dict[str, Any]) -> None:
         try:
             code = entry["handle"].wait()
         except Exception:
             return
+        # 0.2.137: the child is gone but its pipes may still hold output.
+        # Wait for the readers to reach EOF before announcing exit, so a JS
+        # listener never sees the last line arrive after the terminal event.
+        # The wait is bounded (a grandchild inheriting the pipe can delay EOF).
+        drained = entry.get("pump_done") is not None and entry["pump_done"].wait(
+            timeout=_STREAM_DRAIN_TIMEOUT_S)
+        if not drained:
+            LOGGER.debug("子进程 %s 已退出但输出流未在 %.1fs 内排空（仍发 exit）",
+                         child_id, _STREAM_DRAIN_TIMEOUT_S)
         self._fire("process.exit", {"id": child_id, "exitCode": int(code)})
 
     def _fire(self, event: str, data: dict[str, Any]) -> None:
@@ -335,6 +367,14 @@ class ProcessPlugin(Plugin):
         code = entry["handle"].poll()
         if code is None:
             return {"running": True, "exitCode": None}
+        # 0.2.137: do not reap while a reader is still mid-line — otherwise the
+        # tail we return can miss the child's last output. A bounded wait makes
+        # the normal case deterministic; a still-open pipe (inherited by a
+        # grandchild) reports an honest draining state instead of losing data.
+        pump_done = entry.get("pump_done")
+        if pump_done is not None and not pump_done.wait(
+                timeout=_POLL_DRAIN_TIMEOUT_S):
+            return {"running": True, "draining": True, "exitCode": int(code)}
         with self._lock:
             self._children.pop(child_id, None)   # reap finished children
         result: dict[str, Any] = {"running": False, "exitCode": int(code)}
