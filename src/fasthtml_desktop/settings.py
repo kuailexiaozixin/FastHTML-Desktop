@@ -67,7 +67,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
     # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
     # portable format — no root, no dpkg toolchain).
-    "packaging": frozenset({"linuxFormat", "specTemplate"}),
+    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend"}),
 }
 
 
@@ -241,9 +241,14 @@ class PackagingSettings:
     f-string verbatim; a third-party template may be registered by name.
     Empty means the default. Unknown names are refused at BUILD time with the
     available list (the registry can grow, so load time does not reject them).
+
+    ``build_backend`` (0.2.72) names the executable-build backend plugin
+    (``pkg/build_backend_plugin.py``): ``"pyinstaller"`` (the default) or a
+    third-party backend (Nuitka/cx_Freeze…). Same rules as ``spec_template``.
     """
     linux_format: str = "deb"
     spec_template: str = ""
+    build_backend: str = ""
 
 
 @dataclass(frozen=True)
@@ -336,6 +341,18 @@ class Settings:
                         f"[packaging] specTemplate 必须是字符串，得到 {_st!r}"
                     )
                 spec_template = _st.strip()
+
+        # 0.2.72: `[packaging] buildBackend` — the build-backend plugin name.
+        # Same rule as specTemplate: type-checked here, existence at build time.
+        build_backend = ""
+        if "packaging" in raw and isinstance(raw.get("packaging"), Mapping):
+            if "buildBackend" in raw["packaging"]:
+                _bb = raw["packaging"]["buildBackend"]
+                if not isinstance(_bb, str):
+                    raise SettingsError(
+                        f"[packaging] buildBackend 必须是字符串，得到 {_bb!r}"
+                    )
+                build_backend = _bb.strip()
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -447,7 +464,7 @@ class Settings:
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
-            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template),
+            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend),
         )
 
     @property

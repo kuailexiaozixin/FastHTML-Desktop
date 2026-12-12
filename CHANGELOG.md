@@ -2,6 +2,31 @@
 
 # Changelog
 
+## 0.2.72 — 构建后端插件化（"任意功能都插件化"的第九站：可执行产物构建）（2026-12-12）
+
+**顶层规则延续**：可执行产物构建（`commands/build.py` 里对 PyInstaller 的
+subprocess 调用）此前焊死在 CLI 里。本轮变为构建后端插件，PyInstaller 是
+默认内建后端（调用形态逐字节不变），Nuitka/cx_Freeze 等可注册替换。
+
+**改动**：
+- 新增 `pkg/build_backend_plugin.py`（`BuildBackendPlugin` + `PyInstallerBackend`
+  + 注册表）；`PyInstallerBackend.build()` 与旧 run() 的 PyInstaller 调用
+  逐字一致（`create_spec` → `python -m PyInstaller --clean --noconfirm
+  --distpath/--workpath <spec>`）；
+- `commands/build.py::run()` 改为经后端派发：未知后端名或后端不可用 →
+  一行 `[失败]` + 退出码 1（0.2.25 纪律），**绝不静默回退 PyInstaller**；
+  installer 尾巴（`create_installer` + 验证，0.2.66 的格式插件）保持后端无关；
+- `settings.py`：`[packaging] buildBackend`（类型 load 校验、存在性 build 校验）。
+
+**测试**（`tests/test_build_backend_plugins.py` 18 条判据，RED→GREEN，变异自证）：
+内建后端存在/顺序/shape/`available()` 真实探针；第三方注册；
+`run()` 真正经选中后端构建（console 旗标透传）；后端非零码短路 installer；
+**未知后端名给一行失败且点名可用列表、无 traceback**；不可用后端诚实拒绝；
+无配置默认 PyInstaller；settings 三态解析。
+既有 wiring 判据（console 跳过 installer / 失败短路）迁移到后端路径，意图不变。
+
+全量：`1162 passed, 2 skipped`（0.2.71 基线）→ 加 18 条后 `1180 passed, 2 skipped`。
+
 ## 0.2.71 — 第八个官方插件 `IconPlugin`（"任意功能都插件化"的图标面）（2026-12-12）
 
 **顶层规则延续**：图标生成器（`commands/icon.py` 的 `generate_icons`）此前只能从

@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.72（2026-12-12）— 构建后端插件化（"任意功能都插件"第九站）
+
+**对标发现（生态位收尾）**：可执行产物构建此前焊死在 CLI 的 PyInstaller
+subprocess 里。
+
+**本轮改动**：`pkg/build_backend_plugin.py` 的后端协议（`build()` /
+`available()`），`PyInstallerBackend` 为内建默认（调用形态逐字不变）；
+`build.run()` 经后端派发，未知/不可用后端给一行失败；installer 尾巴
+保持后端无关（0.2.66 格式插件）。
+
+**判据**：`tests/test_build_backend_plugins.py` 18 条 + wiring 判据迁移。
+**差距变化**：`gap_open` 仍为 0（深化项），构建后端由框架写死变为可插拔
+（Nuitka/cx_Freeze 等可注册替代）。
+
 ### 0.2.71（2026-12-12）— 第八个官方插件：图标生成（图标面的桥面暴露）
 
 **对标发现（生态位深化）**：图标生成器此前只能从 CLI 调用（`forge icon`）；
