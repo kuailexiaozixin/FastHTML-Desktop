@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.89（2026-12-12）— 多窗口独立窗口状态（深化：每 label 一份几何）
+
+**对标发现（生态位深化）**：Tauri 的 window-state 按窗口 label 各存一份；
+此前本框架只有主窗口一份几何，次级窗口重启全丢。
+
+**本轮改动**：`WindowStateManager` 加 label（主窗口历史键逐字节不变，
+其余 `__forge_window_state:<label>`）；`Application` per-label 管理器缓存 +
+label 化 restore/save；`open_window` 挂该窗口的 closing 保存钩子。
+
+**判据**：`tests/test_window_state_labels.py` 10 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.88（2026-12-12）— 调度退避（深化：端点故障时指数退避）
 
 **对标发现（生态位深化）**：定时检查在端点故障时按固定间隔重试，

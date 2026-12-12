@@ -2,6 +2,30 @@
 
 # Changelog
 
+## 0.2.89 — 多窗口独立窗口状态（深化：每 label 一份几何，Tauri window-state 对标）（2026-12-12）
+
+**生态位深化**：Tauri 的 window-state 插件按窗口 label 各存一份状态；
+此前本框架只有主窗口一份几何，次级窗口重启后全丢。本轮按 label 落盘：
+主窗口保持历史键 `__forge_window_state` 逐字节不变（既有应用零迁移），
+其余 label 用 `__forge_window_state:<label>`。
+
+**改动**：
+- `window_state.py`：`WindowStateManager(storage, label="main")` +
+  `create_manager(storage, label=...)`，键由 label 派生（`manager.key`）；
+- `application.py`：per-label 管理器缓存 `window_state_manager(label)`
+  （主窗口别名不变）；`_restore/_save_window_state` 加 label 参数；
+  `open_window` 在注册后给该窗口挂 `closing` 保存钩子（与 runners 主窗口钩子对称）；
+- 次级窗口的 restore 契约：调用方在自己 `create_window(**kw)` 前调
+  `_restore_window_state(screen, kw, label=...)` 叠加几何（文档注明）。
+
+**测试**（`tests/test_window_state_labels.py` 10 条判据，RED→GREEN，变异自证）：
+主窗口键不变、次级键带后缀、空 label 回落主窗口；两 label 独立持久化；
+aux 损坏不影响主窗口；管理器缓存同一性；带 label restore 只叠加该 label；
+`open_window` 的 closing 钩子落盘到本 label 键（主窗口键不受扰）；
+无 events 表面的句柄不崩；aux 几何跨重启恢复且主窗口无感。
+
+全量：`1420 passed, 2 skipped`（0.2.88 基线）→ 加 10 条后 `1430 passed, 2 skipped`。
+
 ## 0.2.88 — 调度退避（深化：端点故障时指数退避，封顶 8×）（2026-12-12）
 
 **生态位深化**：定时检查在端点宕机/格式损坏时会每间隔重试一次，

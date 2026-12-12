@@ -183,9 +183,10 @@ class Application:
         self.storage = JsonStorage(settings.app_data_dir / settings.storage.filename)
         # 0.2.45: the window-state manager is constructed here (not in run()) so
         # that tests / headless use can reach it without booting a window.
-        self._window_state_manager: WindowStateManager = _window_state.create_manager(
-            self.storage
-        )
+        # 0.2.89: per-label managers cached alongside; the primary keeps the
+        # historical ``_window_state_manager`` attribute and storage key.
+        self._window_state_managers: dict[str, WindowStateManager] = {}
+        self._window_state_manager: WindowStateManager = self.window_state_manager(PRIMARY_LABEL)
         self.system = SystemService(settings, lambda: self._windows.primary)
         # 0.2.50: the same registry lets the window.* API address windows by
         # label (an empty label still resolves to the primary).
@@ -242,8 +243,21 @@ class Application:
         and receive events via ``bridge.emit(event, data, window="<label>")``.
         Windows opened before the primary exist (empty primary) become it
         automatically — the same contract the single-window flow relies on.
+
+        0.2.89: the window's ``closing`` event (when the backend exposes one)
+        also persists its geometry under its own label — the per-label twin
+        of the primary's runners hook (restoring is the caller's job: pass
+        the label to :meth:`window_state_manager` / :meth:`_restore_window_state`
+        when building that window's kwargs, before ``create_window``).
         """
-        return self._windows.add(handle, label=label)
+        resolved = self._windows.add(handle, label=label)
+        try:
+            closing = getattr(getattr(handle, "events", None), "closing", None)
+            if closing is not None:
+                closing += lambda *_args, _label=resolved: self._save_window_state(label=_label)
+        except Exception:
+            pass    # a handle without a usable events surface just skips persistence
+        return resolved
 
     @classmethod
     def from_config(cls, path: Union[str, Path] = "forge.toml", asgi_app: Any = None) -> "Application":
@@ -424,21 +438,42 @@ class Application:
     # --- window state (0.2.42 Tauri window-state parity; 0.2.45 moved to
     # --- window_state.py as part of the god-object split, G05) ---------------
 
-    def _restore_window_state(self, screen: Any, window_kw: dict[str, Any]) -> None:
+    def window_state_manager(self, label: str = PRIMARY_LABEL) -> WindowStateManager:
+        """The geometry manager for *label* (0.2.89; cached per label).
+
+        The primary (``"main"``, or an empty label) returns the historical
+        manager with the historical storage key; every other label gets its
+        own manager/key, created on first use.
+        """
+        key = (label or PRIMARY_LABEL).strip() or PRIMARY_LABEL
+        manager = self._window_state_managers.get(key)
+        if manager is None:
+            manager = _window_state.create_manager(self.storage, label=key)
+            self._window_state_managers[key] = manager
+            if key == PRIMARY_LABEL:
+                self._window_state_manager = manager
+        return manager
+
+    def _restore_window_state(self, screen: Any, window_kw: dict[str, Any],
+                              label: str = PRIMARY_LABEL) -> None:
         """Overlay the user's saved geometry over the ratio defaults.
 
         0.2.45: the 0.2.42 read/write logic now lives in
         :class:`fasthtml_desktop.window_state.WindowStateManager` (its own
         module, testable without an ``Application``); this method is a
         thin delegate so ``Application``'s surface is unchanged.
+        0.2.89: *label* selects that window's own persisted geometry.
         """
-        self._window_state_manager.restore(screen, window_kw)
+        self.window_state_manager(label).restore(screen, window_kw)
 
-    def _save_window_state(self, *_args: Any) -> None:
+    def _save_window_state(self, *_args: Any, label: str = PRIMARY_LABEL) -> None:
         """Persist the live geometry on window close. Never raises.
 
         0.2.45: delegates to :class:`WindowStateManager.save`; the no-raise
         contract (closing must always succeed, ``window=None`` / failing
         geometry / read-only store all swallowed) is documented there.
+        0.2.89: *label* selects which window's geometry to persist (the
+        primary resolves through ``self.window`` exactly as before).
         """
-        self._window_state_manager.save(self.window)
+        handle = self.window if label == PRIMARY_LABEL else self._windows.get(label)
+        self.window_state_manager(label).save(handle)

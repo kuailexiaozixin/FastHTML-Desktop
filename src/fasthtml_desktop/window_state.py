@@ -14,6 +14,12 @@ constructing an ``Application``.
 
 The manager is constructed with a ``JsonStorage`` instance, so all the
 atomic-write guarantees that storage already has are inherited for free.
+
+0.2.89: per-label persistence for multi-window apps (Tauri's window-state
+plugin keeps one state per window label). The PRIMARY window keeps the
+historical ``__forge_window_state`` key byte-for-byte; every other label
+uses ``__forge_window_state:<label>``, so existing single-window apps see no
+change and secondary windows persist independently.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ import logging
 from typing import Any, Mapping, Optional
 
 from .storage.json_store import JsonStorage
+from .windows import PRIMARY_LABEL
 
 LOGGER = logging.getLogger(__name__)
 
@@ -53,8 +60,13 @@ class WindowStateManager:
     defaults, never producing a zero-size window.
     """
 
-    def __init__(self, storage: JsonStorage) -> None:
+    def __init__(self, storage: JsonStorage, label: str = PRIMARY_LABEL) -> None:
         self._storage = storage
+        # 0.2.89: one storage key per window label. The primary keeps the
+        # historical bare key; others are namespaced by label.
+        self.label = (label or PRIMARY_LABEL).strip() or PRIMARY_LABEL
+        self.key = (WINDOW_STATE_KEY if self.label == PRIMARY_LABEL
+                    else f"{WINDOW_STATE_KEY}:{self.label}")
 
     # --- reading -------------------------------------------------------------
 
@@ -69,7 +81,7 @@ class WindowStateManager:
         nesting) is treated as unusable and yields ``None``.
         """
         try:
-            raw = self._storage.get(WINDOW_STATE_KEY)
+            raw = self._storage.get(self.key)
         except Exception:
             return None
         if not isinstance(raw, dict):
@@ -152,11 +164,11 @@ class WindowStateManager:
                 "y": int(window.y),
                 "maximized": bool(getattr(window, "maximized", False)),
             }
-            self._storage.set(WINDOW_STATE_KEY, state)
+            self._storage.set(self.key, state)
         except Exception:
             LOGGER.debug("FastHTML-Desktop 窗口状态保存失败", exc_info=True)
 
 
-def create_manager(storage: JsonStorage) -> WindowStateManager:
+def create_manager(storage: JsonStorage, label: str = PRIMARY_LABEL) -> WindowStateManager:
     """Factory (used by Application; also handy in tests)."""
-    return WindowStateManager(storage)
+    return WindowStateManager(storage, label=label)
