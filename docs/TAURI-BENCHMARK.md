@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.82（2026-12-12）— 更新器渠道（深化：stable/beta 发布流）
+
+**对标发现（生态位深化）**：Tauri updater 支持 channels（stable/beta…），
+此前只有单一 `releaseUrl`。
+
+**本轮改动**：`[applicationUpdate] channel` + `{channel}` 占位符替换
+（任意渠道一致）；无占位符+非 stable 是硬错误（绝不静默查 stable）；
+无占位符+stable 逐字不变（字节兼容）；check 回报生效渠道。
+
+**判据**：`tests/test_update_channels.py` 16 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.81（2026-12-12）— `process.spawn` 流式输出（深化）
 
 **对标发现（生态位深化）**：spawn 此前丢弃输出；Tauri 的 process 流式回报。

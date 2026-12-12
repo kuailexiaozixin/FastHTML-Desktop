@@ -2,6 +2,28 @@
 
 # Changelog
 
+## 0.2.82 — 更新器渠道（深化：stable/beta/nightly 发布流）（2026-12-12）
+
+**生态位深化**：Tauri updater 支持 channels（stable/beta…）。此前只有单一
+`releaseUrl`，想发 beta 给测试用户只能另起一套构建+endpoint。本轮加渠道：
+
+- `[applicationUpdate] channel`（新键，_KNOWN_TABLES 登记）；
+- URL 含 `{channel}` 占位符时**对任意渠道替换**（含 stable，模板一致性）；
+  无占位符 + 空/stable → URL 逐字不变（既有应用字节兼容）；
+- **无占位符 + 非 stable 是硬错误**（不可重试、点名占位符名）——以为在 beta
+  却静默查 stable 是最差失败模式，绝不回退；
+- scheme 白名单在**替换后**校验；
+- `check()` 成功结果新增 `channel` 字段（实际生效的渠道名）；
+- channel 名在 load 期校验：必须是字符串（防 `str(42)` 洗白）、slug 字符集。
+
+**测试**（`tests/test_update_channels.py` 16 条判据，RED→GREEN，变异自证）：
+settings 解析四态（值/默认/坏字符参数化 4/非字符串）；_KNOWN_TABLES 同步；
+stable 无占位逐字；stable 带占位替换为 stable；未设渠道带占位替换为 stable；
+beta 替换；**非 stable 无占位硬失败且 httpx 零调用、不可重试**；替换后 scheme
+校验；check 回报生效渠道两态。
+
+全量：`1339 passed, 2 skipped`（0.2.81 基线）→ 加 16 条后 `1355 passed, 2 skipped`。
+
 ## 0.2.81 — `process.spawn` 流式输出（深化：实时 stdout/stderr/exit 事件）（2026-12-12）
 
 **生态位深化**：`spawn` 此前丢弃输出（DEVNULL），JS 拿不到子进程的任何

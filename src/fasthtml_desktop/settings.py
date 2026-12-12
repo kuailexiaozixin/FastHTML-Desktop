@@ -54,7 +54,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "development": frozenset({"port"}),
     "storage": frozenset({"filename"}),
     "application": frozenset({"singleInstance"}),
-    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey"}),
+    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey", "channel"}),
     "compatibility": frozenset({"pythonApi", "javascriptApi", "dataSchema"}),
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
@@ -177,6 +177,13 @@ class ApplicationUpdateSettings:
     # is forced to adopt signing to keep updating. Tauri's updater requires a
     # key; here it is opt-in, and the private half lives in release CI.
     public_key: str = ""
+    # 0.2.82: the update CHANNEL (stable / beta / nightly..., Tauri updater
+    # parity). Empty or "stable" uses release_url verbatim. A non-stable
+    # channel requires release_url to contain a {channel} placeholder, which
+    # is substituted at check time — querying the stable endpoint while
+    # believing you are on beta is the worst silent failure, so a missing
+    # placeholder is a hard error, never a fallback.
+    channel: str = ""
 
 
 @dataclass(frozen=True)
@@ -421,6 +428,20 @@ class Settings:
         storage = _table(raw, "storage")
         application = _table(raw, "application")
         updates = _table(raw, "applicationUpdate")
+        # 0.2.82: `[applicationUpdate] channel` — slug-validated here (it goes
+        # into a URL); placeholder substitution happens at check time. The
+        # type check is explicit: str(42) would otherwise launder an int
+        # into a valid-looking slug.
+        _raw_channel = updates.get("channel", "")
+        if not isinstance(_raw_channel, str):
+            raise SettingsError(
+                f"[applicationUpdate] channel 必须是字符串，得到 {_raw_channel!r}"
+            )
+        update_channel = _raw_channel.strip()
+        if update_channel and not _CHANNEL_RE.match(update_channel):
+            raise SettingsError(
+                f"[applicationUpdate] channel 只能含字母、数字、下划线和连字符，得到 {update_channel!r}"
+            )
         compatibility = _table(raw, "compatibility")
         framework = _table(raw, "framework")
         python = _table(raw, "python")
@@ -499,7 +520,9 @@ class Settings:
                 # 0.2.54: Ed25519 public key for signed update artifacts.
                 # Whitespace/tabs are stripped (config files get pasted with
                 # wrapping newlines); anything else is rejected by the downloader.
-                public_key=str(updates.get("publicKey", "")).strip()),
+                public_key=str(updates.get("publicKey", "")).strip(),
+                # 0.2.82: update channel (validated above at load time).
+                channel=update_channel),
             compatibility=CompatibilitySettings(
                 python_api=_required_text(compatibility, "pythonApi", "[compatibility]"),
                 javascript_api=_required_text(compatibility, "javascriptApi", "[compatibility]"),
@@ -624,6 +647,10 @@ def _boolean(value, field):
     if not isinstance(value, bool):
         raise SettingsError(f"{field} 必须是 true 或 false")
     return value
+
+
+# 0.2.82: an update channel name goes INTO a URL, so it must be a plain slug.
+_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _safe_relative_path(value, field):

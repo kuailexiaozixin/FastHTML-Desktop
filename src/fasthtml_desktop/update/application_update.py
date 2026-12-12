@@ -98,6 +98,8 @@ class ApplicationUpdater:
         return {
             "code": 0,
             "msg": f"有新版 {server_version}，当前版本为 {local_version}",
+            # 0.2.82: the channel this check ran against (effective name).
+            "channel": str(getattr(self.settings.application_update, "channel", "") or "").strip() or "stable",
             "htmlUrl": release.get("htmlUrl", ""),
             "assets": release.get("assets", []),
             "body": release.get("body", ""),
@@ -221,18 +223,40 @@ class ApplicationUpdater:
         return True
 
     def _get_release(self) -> dict[str, Any]:
+        # 0.2.82: channel-aware URL resolution. A URL WITHOUT {channel} and an
+        # empty/"stable" channel is used verbatim — bit-for-bit the
+        # pre-0.2.82 behaviour every existing app relies on. A {channel}
+        # placeholder substitutes for any channel (stable included). A
+        # non-stable channel WITHOUT a placeholder is a hard, non-retryable
+        # error: silently querying the stable endpoint while believing you
+        # are on beta is the worst failure mode.
+        channel = str(getattr(self.settings.application_update, "channel", "") or "").strip()
+        effective = channel or "stable"
+        raw_url = str(self.settings.application_update.release_url)
+        # 0.2.82 (refined): a {channel} placeholder is substituted for ANY
+        # channel (templating consistency); without a placeholder, only
+        # stable may proceed — a non-stable channel with no placeholder is a
+        # hard error (never silently query the stable endpoint).
+        if "{channel}" in raw_url:
+            release_url = raw_url.replace("{channel}", effective)
+        elif effective != "stable":
+            return {"status": False,
+                    "msg": (f"非 stable 渠道 {effective!r} 要求 releaseUrl 含 {{channel}} 占位符，"
+                            f"当前 releaseUrl 未包含（已拒绝按 stable 查询）"),
+                    "retryable": False}
+        else:
+            release_url = raw_url
         try:
             # 0.2.1：release_url 只接受 http/https 绝对地址。
             # httpx.get 相对 URL 会抛 UnsupportedProtocol；但拼了 base_url 后可能
             # 解析成 file:// 等非常规 scheme，造成本地文件读取 ⇒ 先白名单校验。
             from urllib.parse import urlsplit as _urlsplit
-            _release_url = str(self.settings.application_update.release_url)
-            _parts = _urlsplit(_release_url)
+            _parts = _urlsplit(release_url)
             if _parts.scheme not in ("http", "https"):
                 return {"status": False, "msg": "releaseUrl 必须是 http/https 绝对地址",
                         "retryable": False}
             response = httpx.get(
-                _release_url,
+                release_url,
                 follow_redirects=True,
                 headers={"Accept": "application/vnd.github+json", "User-Agent": self.settings.project.slug},
                 timeout=httpx.Timeout(5.0, connect=3.0),
