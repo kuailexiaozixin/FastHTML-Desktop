@@ -1,8 +1,36 @@
-# FastHTML-Desktop × Tauri 对标文档
+# FastHTML-Desktop 对标文档（Tauri 历史基线 → gpui + rune 现行目标）
 
-> **定位**：本文件是 FastHTML-Desktop 对标 [Tauri](https://github.com/tauri-apps/tauri) 的**唯一活文档**。
+> **定位**：本文件是 FastHTML-Desktop 的**唯一活对标文档**。
 > 每一轮开发都必须回到这里：① 更新差距登记表的状态；② 追加「本轮对标记录」；③ 重算剩余差距项。
 > **收口目标**：差距项清零（`gap_open == 0`）。
+
+## 0. 对标重定向（0.2.119，2026-12-12）
+
+用户指令将对标目标由 [Tauri](https://github.com/tauri-apps/tauri) 切换为
+[gpui](https://github.com/zed-industries/gpui)（Zed 的 GPU 加速 Rust UI 框架）与
+[anomalyco/rune](https://github.com/anomalyco/rune)（同为原生 GPU UI 框架，
+自带渲染/排版/布局/弹簧动画，且**无头**：渲染 PNG、转储元素树、脚本驱动输入——
+面向 agent 验证的闭环）。Tauri 轮次（0.2.0–0.2.118）的 §2 登记表与 §3 记录
+**原样保留在下文作为历史基线**（其结论 `gap_open = 0 / gap_closed = 28` 不变、
+不作废）；新差距按下表登记，继续「架构 → 模块 → 功能」降序收口。
+
+| # | 差距项 | 层 | gpui / rune 能力 | 本框架口径 | 状态 |
+|---|---|---|---|---|---|
+| R1 | 渲染范式 | 架构 | GPU 直绘（Metal/DirectX 11/wgpu，120fps） | 系统 WebView（HTML/CSS 原生排版渲染） | **定位差异**（语言栈+WebView 路线，非缺陷；同 §5 口径） |
+| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **开放**（SDUI 数据绑定深化是候选收口面） |
+| R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **开放**（SDUI 树转储可收口；截图面 pywebview 无 API） |
+| R4 | 布局与样式表达 | 模块 | flexbox（Taffy）+ Tailwind 式方法链样式 | WebView CSS flexbox（平台原生即合格）+ SDUI 40 原语映射 | 平台覆盖 |
+| R5 | 动画与弹簧 | 功能 | rune springs / gpui animations | WebView CSS transitions/animations | 平台覆盖 |
+| R6 | 无障碍 | 功能 | gpui AccessKit 适配 | WebView 语义 HTML 的原生 a11y 树 | 平台覆盖 |
+| R7 | 文本排版与输入法 | 功能 | 原生 shaping（parley 等） | WebView 原生排版/IME | 平台覆盖 |
+
+与 Tauri 时期相比，本框架的相对强项不变：`Everything is a plugin` 的十二站点
+注册表 + 十二官方插件、能力门控模型、更新器（渠道/调度/签名/续传/事件流）
+在 gpui/rune 的库模型中均无对应物——后续轮次在收口 R2/R3 的同时保持这条纵深。
+
+**重定级说明**：R2/R3 为新登记的开放项（`gap_open` 自本轮起按新表计数，
+与 Tauri 期末的 0 分开记账，避免混淆）；R4–R7 记为平台覆盖（WebView 即
+同级实现，非待办）。
 
 ## 1. 对标方法与口径
 
@@ -87,6 +115,18 @@
 > 扩充、打包器支持面）。
 
 ## 3. 本轮对标记录
+
+### 0.2.119（2026-12-12）— 对标重定向 gpui + rune（文档）
+
+**方向变更（用户指令）**：对标目标由 Tauri 切换为 gpui（Zed GPU UI 框架）与
+anomalyco/rune（原生 GPU UI + 无头验证）。两仓库 README 已逐字读后登记。
+
+**本轮改动**：文档更名 `TAURI-BENCHMARK.md` → `BENCHMARK.md`（git mv 保历史）；
+文首新增 §0 重定向节与新差距登记表 R1–R7（R2 响应式绑定、R3 无头转储为新开放项；
+Tauri 期末 `gap_open=0/closed=28` 原样保留分开记账）；全仓 6 处旧路径引用同步更新
+并 grep 清零复核。
+
+**差距变化**：新表 `gap_open = 2`（R2、R3）；Tauri 历史表仍为 0（分开记账）。
 
 ### 0.2.118（2026-12-12）— fs 符号链接纪律（深化：copy 树检 + 诚实标注）
 

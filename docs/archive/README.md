@@ -15,4 +15,4 @@
 | REGRESSION-TEST-REPORT.md | 某轮回归报告 | 基线 HEAD 为历史时点值（已被后续百余个版本超越） |
 | WESKTOP-* / PPX-FILE-BY-FILE.md | 上游逐文件对照转储 | 描述上游仓库；上游仓库自身即事实来源 |
 
-**活文档索引见仓库根 `../../README.md`、同级 `../TAURI-BENCHMARK.md` 与 `../API-GUIDE.md`。**
+**活文档索引见仓库根 `../../README.md`、同级 `../BENCHMARK.md` 与 `../API-GUIDE.md`。**

@@ -185,7 +185,7 @@ Built-in groups: `system`, `window`, `storage`, `applicationUpdate` — 24
 commands in total today. A gated-out method returns `METHOD_NOT_FOUND` — no
 half-registered stub. Default is permissive for backward compatibility;
 tighten it whenever the window renders remote or third-party content.
-See [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md) §2/G01.
+See [docs/BENCHMARK.md](docs/BENCHMARK.md) §2/G01.
 
 ## Windows
 
@@ -256,7 +256,7 @@ component-by-component correspondence with PPX, wesktop, Electron and Tauri.
 ### Benchmarking against Tauri: the gap is closed
 
 本框架以 [Tauri](https://github.com/tauri-apps/tauri) 的能力/安全/工程面为基准，
-逐项收口。**唯一活文档是 [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md)**——
+逐项收口。**唯一活文档是 [docs/BENCHMARK.md](docs/BENCHMARK.md)**（Tauri 历史轮次 §2/§3 保留为基线，现行目标 gpui + rune 见 §0）——
 差距登记表（架构→模块→功能三层）、逐轮对标记录都在那里。
 **当前状态（v0.2.100）**：架构层与模块层已全数收口，`gap_open = 0`，
 `gap_closed = 28`；剩余为定位性差异（语言栈、单二进制分发、插件市场、测试栈），

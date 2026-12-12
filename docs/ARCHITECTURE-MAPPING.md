@@ -131,7 +131,7 @@ self-updater; no localhost HTTP server (native WebView protocol).
 
 The tables above record ORIGINS. Since the capability gate landed (0.2.41),
 the framework evolved well past the borrowed skeleton; the living record is
-[TAURI-BENCHMARK.md](TAURI-BENCHMARK.md). Headlines, each pinned by tests:
+[BENCHMARK.md](BENCHMARK.md). Headlines, each pinned by tests:
 
 - **Capability gate** (0.2.41) + declarative `[capabilities]` (0.2.44) +
   per-window narrowing (0.2.52); `Bridge.emit(..., window=label)` (0.2.49).

@@ -2918,3 +2918,32 @@ list/stat 标注真值；快照重定向检测；直读外链仍被 confinement 
 全量：`1615 passed, 2 skipped`（0.2.117 基线）→ 加 7 条后 `1622 passed, 2 skipped`。
 
 ## 0.2.117
+## 0.2.119 — 对标重定向 gpui + rune（文档：目标切换与新差距登记）（2026-12-12）
+
+**方向变更（用户指令）**：对标目标由 Tauri 切换为
+[gpui](https://github.com/zed-industries/gpui)（Zed 的 GPU 加速 Rust UI 框架：
+Metal/DirectX 11/wgpu 直绘、flexbox 布局、声明式视图 + 显式状态
+`cx.notify()` 无 VDOM、AccessKit、actions/async）与
+[anomalyco/rune](https://github.com/anomalyco/rune)（原生 GPU UI 框架：
+自有渲染/排版/布局/弹簧动画，跨 macOS/Windows/Linux/iOS/Android/web；
+其标志性能力是**无头闭环**——渲染 PNG、转储元素树、脚本驱动输入，
+面向 agent 验证）。两仓库 README 已逐字读取后登记（无代码改动）。
+
+**登记（BENCHMARK.md 新增 §0）**：
+- Tauri 轮次（0.2.0–0.2.118）登记表与记录**原样保留**为历史基线
+  （`gap_open = 0 / gap_closed = 28` 不变、新旧分开记账）；
+- 新表 R1–R7 按架构→模块→功能降序：R1 渲染范式（定位差异）、
+  **R2 响应式状态→视图（开放；SDUI 数据绑定为候选收口面）**、
+  **R3 无头验证（开放；SDUI 树转储可收口，截图面 pywebview 无 API）**、
+  R4–R7 记为平台覆盖（WebView 的 CSS flex/transition/语义 a11y/原生排版
+  即同级实现，非待办）；
+- 相对强项不变：十二站点注册表 + 十二官方插件、能力门控模型、
+  更新器全栈（两框架均为库模型，无对应物）。
+
+**文档更名**：`docs/TAURI-BENCHMARK.md` → `docs/BENCHMARK.md`（git mv 保历史），
+全仓 6 处引用同步更新（README×2、INTEGRATION、MAPPING、archive 索引、
+window_state 注释）；旧路径引用 grep 清零复核。
+
+全量：`1622 passed, 2 skipped`（0.2.118 基线，文档轮无新增测试）。
+
+## 0.2.118

@@ -1,7 +1,7 @@
 """Window-geometry persistence, Tauri `window-state` parity.
 
 Extracted from ``Application`` in 0.2.45 as part of the god-object split
-(G05 in docs/TAURI-BENCHMARK.md): the 0.2.42 save/restore logic lived inside
+(G05 in docs/BENCHMARK.md): the 0.2.42 save/restore logic lived inside
 the 400-line ``application.py``; it now has its own module, testable without
 constructing an ``Application``.
 
