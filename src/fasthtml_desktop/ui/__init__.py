@@ -39,11 +39,22 @@ BRIDGE_SCRIPT = r"""
   }
   function ready(options){
     const t = target();
+    // 0.2.141: the Python bridge emits bridge.ready once it is assembled.
+    // A signal that arrived before this call is remembered (above); one that
+    // arrives while we wait resolves immediately and unsubscribes below.
+    if (t.__forgeBridgeReady) return Promise.resolve();
     if (t.pywebview && t.pywebview.api && t.pywebview.api.call) return Promise.resolve();
     const ms = (options && options.timeoutMs) || DEFAULT_TIMEOUT_MS;
-    let listener;
-    const pending = new Promise((resolve)=>{ listener = resolve; t.addEventListener('pywebviewready', listener, {once:true}); });
-    return withTimeout(pending, ms, '等待 Bridge 就绪超时').finally(()=>t.removeEventListener && t.removeEventListener('pywebviewready', listener)).then(()=>{
+    let listener, offBridge;
+    const pending = new Promise((resolve)=>{
+      listener = resolve;
+      t.addEventListener('pywebviewready', listener, {once:true});
+      offBridge = on('bridge.ready', ()=>resolve());
+    });
+    return withTimeout(pending, ms, '等待 Bridge 就绪超时').finally(()=>{
+      t.removeEventListener && t.removeEventListener('pywebviewready', listener);
+      if (offBridge) offBridge();
+    }).then(()=>{
       if (!t.pywebview || !t.pywebview.api || !t.pywebview.api.call) throw new PpxError({code:'BRIDGE_UNAVAILABLE'});
     });
   }
@@ -63,6 +74,9 @@ BRIDGE_SCRIPT = r"""
   }
   window.__forgeDispatch = function(event, data){
     for (const l of [...(listeners.get(event) || [])]) { try { Promise.resolve(l(data)).catch(e=>console.error('Forge 事件处理失败', event, e)); } catch(e){ console.error('Forge 事件处理失败', event, e); } }
+    // 0.2.141: remember the Python bridge's readiness even if no listener was
+    // attached yet, so a later forge.ready() resolves immediately.
+    if (event === 'bridge.ready') { try { target().__forgeBridgeReady = true; } catch(e){} }
   };
   // 0.2.123: the reactive-SDUI consumption contract (R2's JS face).
   // forge.sdui(name, render, fetch?, mount?) subscribes to `sdui.<name>` BEFORE

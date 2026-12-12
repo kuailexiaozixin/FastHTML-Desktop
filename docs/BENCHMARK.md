@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.142（2026-12-13）— `forge.ready()` 接受 Python `bridge.ready`
+
+**0.2.141 的 JS 侧闭环**：ready 仍只等 DOM `pywebviewready`。本轮把
+`bridge.ready` 接入 ready：早到缓存、等待中到达即 resolve、DOM 事件仍是兜底。
+
+**判据**：`test_fasthtml_ui.py` 加强断言 + 变异自证。
+**浏览器实测**：改动前 stub 页 `timeout:TIMEOUT`；改动后 `bridge-ready`。
+**差距变化**：`gap_open=0`；启动时序深化。
+
 ### 0.2.141（2026-12-13）— JS 侧获得 Python 桥就绪信号 `bridge.ready`
 
 **生态位深化**：`forge.ready()` 只等 `pywebviewready` DOM 事件，不说明 Python

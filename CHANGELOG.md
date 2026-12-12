@@ -3539,3 +3539,30 @@ shown 判据红；恢复后零残留。
 全量：`1750 → 1754 passed, 2 skipped`。
 
 ## 0.2.140
+## 0.2.142 — `forge.ready()` 接受 Python `bridge.ready`（浏览器实测：timeout → bridge-ready）（2026-12-13）
+
+**0.2.141 的 JS 侧闭环**：上一轮加了 Python→JS `bridge.ready` 信号，但 JS
+`forge.ready()` 仍只等 DOM `pywebviewready`。本轮把该信号接进 ready：早到即
+缓存（`__forgeBridgeReady`），等待中到达即 resolve 并退订，DOM 事件仍是兜底。
+
+**改动**（`src/fasthtml_desktop/ui/__init__.py`）：
+- `ready()` 起始检查 `__forgeBridgeReady`；等待时同时监听 DOM `pywebviewready`
+  与 `bridge.ready`，先到先 resolve、finally 里退订；
+- `__forgeDispatch` 收到 `bridge.ready` 时置缓存（即使无监听者）；
+- 行为保持不变：已存在 `window.pywebview.api.call` 时仍立即返回；超时/错误
+  语义不变。
+
+**测试**（`test_fasthtml_ui.py` 加强 1 处断言 + 全量绿，RED→GREEN，变异自证）：
+钉死 ready 监听的是 `bridge.ready`（`offBridge = on('bridge.ready'`），不是
+别的事件名。变异自证：把监听改成 `bridge.disabled-mutated` → 该断言红；
+恢复后零残留。
+
+**浏览器前后实测（同一 stub 页面实例，非字符串断言）**：
+- 改动前（HEAD 4f723dd）：`#out = timeout:TIMEOUT`——`pywebviewready` 从未
+  到达，`bridge.ready` 无人消费，等满 1s 超时；
+- 改动后：`#out = bridge-ready`——`bridge.ready` 一到立即 resolve；
+- 两侧 console 均 0 错误。
+
+全量：`1754 → 1754 passed, 2 skipped`（行为不变净深化）。
+
+## 0.2.141

@@ -100,8 +100,9 @@ def test_bridge_script_ships_the_sdui_consumer():
     drops a fetch result an update has already superseded, and is frozen into
     window.forge alongside call/on/ready.
 
-    0.2.134: the bridge is a self-origin resource, so the assertions read it
-    from ``/__forge/bridge.js`` (the page itself links it).
+    0.2.141: forge.ready() also completes on the Python-side bridge.ready
+    signal, and a bridge.ready that arrives before the page attaches is
+    remembered so a later ready() resolves immediately.
     """
     from fasthtml.common import Div, P
     from fastapi.testclient import TestClient
@@ -124,6 +125,9 @@ def test_bridge_script_ships_the_sdui_consumer():
     assert "if (render == null && mount) render = (tree)=>{ sdui_render(tree, mount); };" in bridge  # 0.2.127 default renderer
     assert "function sdui_render(tree, mount)" in bridge    # 0.2.125 reference renderer
     assert "Object.freeze({call, on, ready, sdui, sdui_render, PpxError})" in bridge
+    assert "t.__forgeBridgeReady" in bridge, bridge
+    assert "'bridge.ready'" in bridge, bridge
+    assert "offBridge = on('bridge.ready'" in bridge, bridge
 
 
 def test_find_free_port_returns_usable_port():
