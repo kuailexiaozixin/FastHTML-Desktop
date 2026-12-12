@@ -2,11 +2,13 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
-**A lean, full-stack Python desktop application framework.**
+**A lean, full-stack Python desktop application framework — everything is a plugin.**
 
 FastHTML-Desktop assembles proven open-source code into one coherent framework built on
 **PyWebView + FastHTML + FastAPI + FastMCP + PyInstaller**. The native window uses
 the OS's own WebView — no bundled Chromium, no JavaScript build step required.
+Tauri's capability / security / engineering surface is the benchmark, and the framework is being built
+in its image: every capability — including the framework's own — is a plugin.
 
 > FastHTML-Desktop is an *assembly framework*: its core machinery is vendored from
 > established projects (PPX, wesktop) and wired together with FastHTML/FastAPI/
@@ -27,16 +29,20 @@ the OS's own WebView — no bundled Chromium, no JavaScript build step required.
 
 ## Install
 
-**FastHTML-Desktop is NOT published to PyPI yet** (as of v0.1.0), and there are
-no GitHub releases. `pip install fasthtml-desktop` will fail — that is expected.
+**FastHTML-Desktop is NOT published to PyPI yet**, and there are no GitHub
+releases. `pip install fasthtml-desktop` will fail — that is expected.
 Install from source:
 
 ```bash
 git clone https://github.com/kuailexiaozixin/FastHTML-Desktop.git
 cd FastHTML-Desktop
 pip install -e .                  # core (FastAPI + pywebview + packaging + pydantic)
-pip install -e ".[all]"           # + python-fasthtml, FastMCP, PyInstaller
+pip install -e ".[all]"           # + FastHTML, FastMCP, PyInstaller + all plugin extras
 ```
+
+Optional extras unlock individual plugins: `.[signing]` (Ed25519),
+`.[shortcuts]` (global hotkeys), `.[tray]` (system tray). Everything else
+works on the standard library plus the core dependencies.
 
 > The distribution name is `fasthtml-desktop` (hyphen) but the import name is
 > `fasthtml_desktop` (underscore). FastHTML itself is published as
@@ -83,7 +89,7 @@ project lifecycle:
 |---|---|---|
 | `forge new <name> [--directory DIR]` | Scaffold an app from the bundled template | `create-tauri-app` |
 | `forge dev` | Start the local ASGI server + native window (live reload) | `tauri dev` |
-| `forge build [--console]` | PyInstaller package, then the platform installer (exe/dmg/deb), verified | `tauri build` |
+| `forge build [--console]` | PyInstaller package, then the platform installer (exe/dmg, or deb/appimage/rpm on Linux), verified | `tauri build` |
 | `forge icon <square image> [--output DIR]` | Generate the three platforms' icons from one master image | `tauri icon` |
 | `forge doctor [--json]` | Environment + dependency health check | `tauri info` |
 
@@ -97,7 +103,7 @@ Failures that a user can act on (missing `forge.toml`, a single-instance app alr
 running, a missing packaging asset) are reported as one actionable `[失败] …` line with
 a non-zero exit code, not a traceback.
 
-## Extensibility: the plugin system (对标 Tauri)
+## Extensibility: everything is a plugin
 
 Like Tauri's `tauri-plugin-*` crates, capabilities are extensible — no framework
 edit required. A plugin owns a namespace that doubles as its **RPC prefix** and
@@ -116,18 +122,46 @@ class Tray(Plugin):
             self.remember_visibility()
 
 app = Application(settings, plugins=[Tray()], core_api=["storage", "tray"])
-# → tray.toggle is registered AND gated; the two events `closing`/`shown`
-#   reach Tray.on_event automatically.
+# → tray.toggle is registered AND gated; lifecycle events
+#   (startup/shown/closing/minimized/maximized/restored/resized) reach
+#   Tray.on_event automatically, per window label where applicable.
 ```
 
-Built-in capability groups: `system`, `window`, `storage`, `applicationUpdate`.
-A plugin can never squat one of those names or register a dotted command name
+A plugin can never squat a built-in namespace or register a dotted command name
 (it owns exactly one namespace). Your own `@api_method` methods are never gated:
 they are your app's contract.
 
-## Security: capability-gated IPC (对标 Tauri)
+### Official plugins
 
-Like Tauri 2.0's capability files, the core API is gated by default-off-when-unspecified:
+Twelve first-party plugins ship with the framework (all behind the same gate):
+
+| Namespace | What | Extra |
+|---|---|---|
+| `sql` | Confined SQLite (parameterized queries only) | — |
+| `clipboard` | Read/write the OS clipboard | — |
+| `notify` | OS notifications (toast / notify-send / osascript) | — |
+| `shortcut` | Global hotkeys | `.[shortcuts]` |
+| `desktop` | Linux `.desktop` entries | — |
+| `http` | Scoped HTTP client (deny-by-default origin allowlist) | — |
+| `signing` | Ed25519 sign/verify (text + base64) | `.[signing]` |
+| `icon` | Generate platform icons from a master image | Pillow |
+| `fs` | Confined file operations + debounced directory watch | — |
+| `tray` | System-tray icon with menu | `.[tray]` |
+| `dialog` | File/save/directory dialogs | — |
+| `process` | Allowlisted subprocesses: run, spawn with streaming stdout/stderr/exit events and writable stdin | — |
+
+### Pluggable seams everywhere
+
+Beyond RPC plugins, every framework-internal choice is a registry you can
+extend or replace: the RPC core API itself, `forge` subcommands, desktop
+entries, SDUI providers and primitives, MCP tools, installer formats
+(deb/appimage/rpm), PyInstaller spec templates, build backends, dev runners,
+single-instance guards, and app factories. Unknown names always fail loudly
+listing what is available — never a silent fallback.
+
+## Security: capability-gated IPC (Tauri parity)
+
+Like Tauri 2.0's capability files, the core API is gated:
 
 ```python
 from fasthtml_desktop import Application
@@ -135,14 +169,57 @@ from fasthtml_desktop import Application
 app = Application(settings)                      # default: all four groups
 tight = Application(settings, core_api=["storage"])   # only storage.get/set/delete
 locked = Application(settings, core_api=[])           # core API off; only your own
-                                                            # @api_method methods remain
+                                                             # @api_method methods remain
 ```
 
-Groups: `system`, `window`, `storage`, `applicationUpdate`. A gated-out method returns
-`METHOD_NOT_FOUND` — no half-registered stub. Your own `@api_method` methods are never
-gated: they are your app's contract. Default is permissive for backward compatibility;
+The same declaration works in `forge.toml`:
+
+```toml
+[capabilities]
+enabled = ["storage"]
+```
+
+…and a per-window registry can NARROW the global set for one window (an
+embedded webview rendering remote content gets less than your own UI).
+Built-in groups: `system`, `window`, `storage`, `applicationUpdate` — 24
+commands in total today. A gated-out method returns `METHOD_NOT_FOUND` — no
+half-registered stub. Default is permissive for backward compatibility;
 tighten it whenever the window renders remote or third-party content.
 See [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md) §2/G01.
+
+## Windows
+
+Every window has a **label** and is addressable as such:
+`forge.call("window.minimize", { window: "aux" })`, and `bridge.emit(event,
+data, window="aux")` routes events to one window (`app.window` stays the
+primary — the whole single-window contract is untouched).
+
+The `window` group covers the full geometry surface: `getState`, `minimize`,
+`maximize`, `restore`, `toggleFullscreen`, `close` — plus `setSize`
+(host-screen clamped, write-through persisted), `setPosition`,
+`setFullscreen` (explicit and idempotent, unlike the toggle), `getMonitor`,
+`getAllMonitors` and `setMonitor` (center a window on a chosen screen).
+
+Geometry **persists per label** (`__forge_window_state` for the primary,
+`__forge_window_state:<label>` for the rest): size, position and maximized
+state survive restarts, clamped to the current screen, with off-screen
+positions discarded rather than opening an invisible window.
+
+## Updates
+
+`applicationUpdate.check/download` implement Tauri-shaped updates:
+SHA-256 integrity always, optional **Ed25519 provenance** when
+`[applicationUpdate] publicKey` is set (the release must publish a sibling
+`<artifact>.sig`), and **channels** — `releaseUrl` may carry a `{channel}`
+placeholder (`stable`/`beta`/…) substituted at check time; a non-stable
+channel without the placeholder is a hard error, never a silent fallthrough
+to the stable endpoint.
+
+Scheduled checks are opt-in (`checkIntervalSeconds > 0`): a background
+thread polls and emits `applicationUpdate.available` when something newer
+exists, with exponential backoff on failure (capped at 8× the interval) and
+an optional immediate first poll (`checkOnStartup`). Downloads emit
+throttled `applicationUpdate.progress` events ending at a guaranteed 100%.
 
 ## MCP agents
 
@@ -158,23 +235,33 @@ server.run()  # stdio or HTTP
 ## Packaging
 
 ```bash
-forge build          # PyInstaller one-file-ish (spec generated in build/cache)
+forge build          # PyInstaller (spec generated in build/cache), then the installer
 forge build --console
 ```
+
+Linux format is configurable in `forge.toml` (`[packaging] linuxFormat =
+"deb" | "appimage" | "rpm"`); spec templates, build backends, dev runners,
+instance guards and app factories are all selectable plugin registries.
+Installer artifacts are verified (header + Ed25519 signature when configured)
+before `forge build` reports success.
 
 ## Architecture
 
 See [docs/ARCHITECTURE-MAPPING.md](docs/ARCHITECTURE-MAPPING.md) for the
 component-by-component correspondence with PPX, wesktop, Electron and Tauri.
+`Application` is a thin orchestrator; logic lives in focused modules
+(`plugin.py`, `core_api.py`, `lifecycle.py`, `runners.py`, `window_state.py`,
+`windows.py`, `capabilities.py`, `csp.py`, `update/`, `pkg/`).
 
-### 对标 Tauri：差距持续收口
+### Benchmarking against Tauri: the gap is closed
 
 本框架以 [Tauri](https://github.com/tauri-apps/tauri) 的能力/安全/工程面为基准，
 逐项收口。**唯一活文档是 [docs/TAURI-BENCHMARK.md](docs/TAURI-BENCHMARK.md)**——
-差距登记表（每轮更新状态）、逐轮对标记录、下一轮计划都在那里。
+差距登记表（架构→模块→功能三层）、逐轮对标记录都在那里。
+**当前状态（v0.2.100）**：架构层与模块层已全数收口，`gap_open = 0`，
+`gap_closed = 28`；剩余为定位性差异（语言栈、单二进制分发、插件市场、测试栈），
+非可关闭差距。完整测试套件：1,532 passed, 2 skipped。
 历史测试报告与上游对照文档已移入 [docs/archive/](docs/archive/)（git mv，可查）。
-
-> 当前状态见对标文档 §2。每轮改完都要回那里更新登记表与记录，直到 `gap_open = 0`。
 
 ## License
 

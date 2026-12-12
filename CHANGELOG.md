@@ -2,6 +2,30 @@
 
 # Changelog
 
+## 0.2.101 — README 全面刷新（文档：与 0.2.41 后的六十余个版本对齐）（2026-12-12）
+
+**文档刷新**：README 上次更新于 0.2.41，此后约六十个版本的功能面从未进入
+首页文档。本轮全面重写对齐现状（无代码改动）：
+
+- 删除过时主张：`v0.1.0` 发布状态措辞、"两事件"生命周期说法（现为 7 事件）、
+  forge build 的 `(exe/dmg/deb)` 旧表述；
+- 新增 **Official plugins 目录表**（12 插件：命名空间/能力/可选 extra）与
+  **Everything is a plugin 十二站点**清单；
+- 新增 **Windows** 小节：multi-window label 寻址、window 组完整几何面
+  （setSize/setPosition/setFullscreen/getMonitor(s)/setMonitor）、
+  per-label 几何持久化；
+- 新增 **Updates** 小节：渠道 `{channel}` 占位、Ed25519 provenance、
+  定时检查与退避、checkOnStartup、进度事件字段；
+- 安全节补 `forge.toml [capabilities]` 声明式写法与 per-window narrowing；
+- 状态行更新为当前数字：`gap_open = 0`、`gap_closed = 28`、测试 1,532 全绿。
+
+**核验**（README 主张逐项对代码 grep）：过时字符串清零（v0.1.0/两事件/exe-dmg-deb
+旧表述）；关键主张在位（十二插件命名空间、24 条命令、1,532、gap_open = 0、
+`__forge_window_state:<label>`、`linuxFormat`、Ed25519）；变异自证：
+测试数字翻转后 grep 判别仍有效、恢复后复核一致。
+
+全量：`1532 passed, 2 skipped`（0.2.100 基线，文档轮无新增测试）。
+
 ## 0.2.100 — setSize 按宿主屏边界 clamp（深化：几何写入的正确性边界）（2026-12-12）
 
 **生态位深化**：`setSize` 此前只做参数校验（[120,16384]），把 4000×3000
