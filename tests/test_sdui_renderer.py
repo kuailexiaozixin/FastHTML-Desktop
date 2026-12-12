@@ -203,3 +203,62 @@ console.log('SDUI_EXT_OK');
         [NODE, str(script_file)], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
     assert "SDUI_EXT_OK" in proc.stdout, proc.stdout
+
+
+@needs_node
+def test_display_and_overlay_primitives_render_under_node(tmp_path):
+    """0.2.129: timeline/diff/markdown/logs(spoken via events)/modal/confirm/
+    data-grid/list-placeholder — event-driven cases included."""
+    driver = _JS_PRELUDE + BRIDGE_SCRIPT + r"""
+const calls = [];
+globalThis.pywebview = { api: { call: async (m, p, rid) => { calls.push([m, p]); return { ok: true, data: {}, requestId: rid }; } } };
+function assert(cond, msg){ if (!cond) throw new Error('ASSERT: ' + msg); }
+const flush = () => new Promise(r => setTimeout(r, 20));
+const mount = new El('div');
+const tree = { type: 'column', props: {}, children: [
+  { type: 'timeline', props: { items: [{label:'Shipped', time:'09:00', status:'done', detail:'v1'}] }, children: [] },
+  { type: 'diff', props: { old_text: 'a = 1', new_text: 'a = 2' }, children: [] },
+  { type: 'markdown', props: { content: '**not bold** <b>x</b>' }, children: [] },
+  { type: 'logs', props: { source_event: 'app.logs', max_lines: 2 }, children: [] },
+  { type: 'modal', props: { title: 'Hi', open_event: 'app.open', close_event: 'app.close' }, children: [
+    { type: 'text', props: { content: 'inside' }, children: [] } ] },
+  { type: 'confirm', props: { title: 'Sure?', message: 'Really?', confirm_label: 'Yes', cancel_label: 'No', action: 'app.do_it' }, children: [] },
+  { type: 'data-grid', props: { columns: [{key:'name', label:'Name'}, {key:'n', label:'N'}], data: [{name:'a', n:1}, {name:'b', n:2}] }, children: [] },
+  { type: 'list', props: { items_key: 'users' }, children: [] },
+  { type: 'drawer', props: { title: 'Menu', position: 'right', width: 280 }, children: [] },
+  { type: 'spinner', props: { size: 20 }, children: [] },
+  { type: 'toast', props: { message: 'saved', variant: 'success' }, children: [] },
+]};
+const root = window.forge.sdui_render(tree, mount);
+const [tl, diff, md, logs, modal, confirm, grid, listPh, drawer, spin, toast] = root.children;
+assert(tl.children.length === 1 && tl.children[0].children[2].textContent === 'Shipped', 'timeline item');
+assert(diff.children.length === 2 && diff.children[1].children[0].textContent === 'a = 2', 'diff panes');
+assert(md.textContent === '**not bold** <b>x</b>', 'markdown renders as text, never HTML');
+assert(modal.style.display === 'none' && modal._sduiBox.children[1].textContent === 'inside', 'modal hidden, child in box');
+window.__forgeDispatch('app.open', {});
+assert(modal.style.display === 'flex', 'modal opens on its event');
+window.__forgeDispatch('app.close', {});
+assert(modal.style.display === 'none', 'modal closes on its event');
+window.__forgeDispatch('app.logs', { line: 'L1' });
+window.__forgeDispatch('app.logs', 'L2');
+window.__forgeDispatch('app.logs', { line: 'L3' });
+assert(logs.textContent === 'L2\nL3', 'logs append + max_lines trim: ' + JSON.stringify(logs.textContent));
+const confirmBtn = confirm.children[2].children[1];
+assert(confirmBtn.textContent === 'Yes', 'confirm button label');
+confirmBtn.click();
+assert(grid.children[1].children.length === 2 && grid.children[1].children[1].children[1].textContent === '2', 'data-grid rows');
+assert(listPh.children[0].textContent.includes('users'), 'list placeholder names its state key');
+assert(drawer.style.right === '0' && drawer.style.width === '280px', 'drawer side+width');
+assert(spin.style.width === '20px', 'spinner size');
+assert(toast.textContent === 'saved', 'toast message');
+flush().then(() => {
+  assert(JSON.stringify(calls) === JSON.stringify([['app.do_it', {}]]), 'confirm dispatched: ' + JSON.stringify(calls));
+  console.log('SDUI_OVERLAY_OK');
+}).catch(e => { console.error(e); process.exit(1); });
+"""
+    script_file = tmp_path / "overlay.js"
+    script_file.write_text(driver, encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(script_file)], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "SDUI_OVERLAY_OK" in proc.stdout, proc.stdout

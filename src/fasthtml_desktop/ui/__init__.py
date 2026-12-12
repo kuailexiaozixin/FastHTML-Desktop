@@ -282,12 +282,138 @@ BRIDGE_SCRIPT = r"""
         // not in the tree — the reference renderer draws the header schema.
         const body = _sduiEl('tbody'); el.appendChild(body);
         break; }
+      // 0.2.129: the remaining families — display surfaces and overlays.
+      // Honesty notes: markdown is rendered as TEXT (no HTML injection —
+      // a custom renderer may parse it); list/json-view/tree carry their
+      // data via state keys (items_key/data_key), so like table rows the
+      // reference renderer draws a labelled schema placeholder, never
+      // invented data; logs/modal subscribe to their named bridge events.
+      case 'timeline': {
+        el = _sduiEl('div');
+        for (const item of (p.items || [])){
+          const row3 = _sduiEl('div');
+          const dot = _sduiEl('span'); dot.textContent = '●';
+          if (item.status) dot.dataset && (dot.dataset.status = String(item.status));
+          const lab = _sduiEl('span'); lab.textContent = String(item.label != null ? item.label : '');
+          row3.appendChild(dot); row3.appendChild(document.createTextNode ? document.createTextNode(' ') : _sduiEl('span')); row3.appendChild(lab);
+          if (item.time){ const t = _sduiEl('span'); t.textContent = ' · ' + String(item.time); row3.appendChild(t); }
+          if (item.detail){ const d = _sduiEl('div'); d.textContent = String(item.detail); row3.appendChild(d); }
+          el.appendChild(row3);
+        }
+        break; }
+      case 'diff': {
+        el = _sduiEl('div');
+        const oldPre = _sduiEl('pre'); oldPre.style.background = '#fee2e2';
+        const oc = _sduiEl('code'); oc.textContent = (p.old_text != null ? String(p.old_text) : ''); oldPre.appendChild(oc);
+        const newPre = _sduiEl('pre'); newPre.style.background = '#dcfce7';
+        const nc = _sduiEl('code'); nc.textContent = (p.new_text != null ? String(p.new_text) : ''); newPre.appendChild(nc);
+        el.appendChild(oldPre); el.appendChild(newPre);
+        break; }
+      case 'markdown': {
+        el = _sduiEl('div');
+        el.textContent = (p.content != null ? String(p.content) : '');
+        break; }
+      case 'logs': {
+        el = _sduiEl('pre');
+        if (p.source_event){
+          const maxLines = (p.max_lines != null && p.max_lines > 0) ? Number(p.max_lines) : 200;
+          on(String(p.source_event), (payload) => {
+            const line = (payload && typeof payload === 'object')
+              ? String(payload.line != null ? payload.line : (payload.text != null ? payload.text : JSON.stringify(payload)))
+              : String(payload);
+            el.textContent = (el.textContent ? el.textContent + '\n' : '') + line;
+            const parts = el.textContent.split('\n');
+            if (parts.length > maxLines) el.textContent = parts.slice(parts.length - maxLines).join('\n');
+            if (p.auto_scroll && typeof el.scrollHeight === 'number') el.scrollTop = el.scrollHeight;
+          });
+        }
+        break; }
+      case 'spinner': {
+        el = _sduiEl('span');
+        const sz = _sduiPx(p.size || 16);
+        el.style.display = 'inline-block'; el.style.width = sz; el.style.height = sz;
+        el.style.border = '2px solid #ccc'; el.style.borderTopColor = '#333'; el.style.borderRadius = '50%';
+        break; }
+      case 'toast': {
+        el = _sduiEl('div');
+        el.style.padding = '8px 12px'; el.style.borderRadius = '6px'; el.style.background = '#111827'; el.style.color = '#fff';
+        el.textContent = (p.message != null ? String(p.message) : '');
+        break; }
+      case 'list': case 'json-view': case 'tree': {
+        el = _sduiEl('div');
+        el.style.border = '1px dashed #ccc'; el.style.padding = '8px';
+        const keyName = p.items_key || p.data_key || '';
+        el.setAttribute && el.setAttribute('data-state-key', String(keyName));
+        const note = _sduiEl('span');
+        note.textContent = String(n.type) + ' (data via state: ' + String(keyName) + ')';
+        el.appendChild(note);
+        break; }
+      case 'data-grid': {
+        el = _sduiEl('table');
+        const head2 = _sduiEl('thead'); const hr2 = _sduiEl('tr');
+        for (const col of (p.columns || [])){
+          const th = _sduiEl('th'); th.textContent = String(col.label != null ? col.label : col.key);
+          hr2.appendChild(th);
+        }
+        head2.appendChild(hr2); el.appendChild(head2);
+        const body2 = _sduiEl('tbody');
+        for (const row4 of (p.data || [])){
+          const tr = _sduiEl('tr');
+          for (const col of (p.columns || [])){
+            const td = _sduiEl('td');
+            const v = row4 ? row4[col.key] : null;
+            td.textContent = (v != null ? String(v) : '');
+            tr.appendChild(td);
+          }
+          body2.appendChild(tr);
+        }
+        el.appendChild(body2);
+        break; }
+      case 'modal': {
+        el = _sduiEl('div');
+        el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);align-items:center;justify-content:center;';
+        el.style.display = 'none';   // explicit: cssText parsing must not be load-bearing
+        if (p.open_event) on(String(p.open_event), () => { el.style.display = 'flex'; });
+        if (p.close_event) on(String(p.close_event), () => { el.style.display = 'none'; });
+        const box = _sduiEl('div');
+        box.style.background = '#fff'; box.style.padding = '20px'; box.style.borderRadius = '8px';
+        if (p.title){ const t = _sduiEl('div'); t.textContent = String(p.title); t.style.fontWeight = '700'; box.appendChild(t); }
+        el.appendChild(box);
+        el._sduiBox = box;   // children mount into the box (below)
+        break; }
+      case 'drawer': {
+        el = _sduiEl('div');
+        el.style.cssText = 'position:fixed;top:0;bottom:0;background:#fff;box-shadow:0 0 12px rgba(0,0,0,0.2);padding:16px;';
+        el.style.left = (p.position === 'right') ? 'auto' : '0';
+        el.style.right = (p.position === 'right') ? '0' : 'auto';
+        if (p.width != null) el.style.width = _sduiPx(p.width);
+        if (p.title){ const t = _sduiEl('div'); t.textContent = String(p.title); t.style.fontWeight = '700'; el.appendChild(t); }
+        break; }
+      case 'popover': {
+        el = _sduiEl('div');
+        if (el.dataset && p.placement) el.dataset.placement = String(p.placement);
+        if (typeof p.trigger === 'string'){ const t = _sduiEl('button'); t.textContent = p.trigger; el.appendChild(t); }
+        break; }
+      case 'confirm': {
+        el = _sduiEl('div');
+        el.style.border = '1px solid #d1d5db'; el.style.borderRadius = '8px'; el.style.padding = '16px';
+        if (p.title){ const t = _sduiEl('div'); t.textContent = String(p.title); t.style.fontWeight = '700'; el.appendChild(t); }
+        if (p.message){ const m = _sduiEl('div'); m.textContent = String(p.message); el.appendChild(m); }
+        const row5 = _sduiEl('div');
+        const cancel = _sduiEl('button'); cancel.textContent = String(p.cancel_label || 'Cancel');
+        cancel.addEventListener('click', () => { el.style.display = 'none'; });
+        const confirmBtn = _sduiEl('button'); confirmBtn.textContent = String(p.confirm_label || 'OK');
+        if (p.action) confirmBtn.addEventListener('click', () => { call(String(p.action), {}).catch(e=>console.error('Forge sdui 确认失败', p.action, e)); });
+        row5.appendChild(cancel); row5.appendChild(confirmBtn);
+        el.appendChild(row5);
+        break; }
       default: {
         el = _sduiEl('div');
         if (el.dataset) el.dataset.sduiType = String(n.type);
         break; }
     }
-    for (const c of (n.children || [])) el.appendChild(_sduiRenderNode(c));
+    const host = el._sduiBox || el;   // modal mounts its children into the box
+    for (const c of (n.children || [])) host.appendChild(_sduiRenderNode(c));
     return el;
   }
   function sdui_render(tree, mount){

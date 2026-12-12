@@ -116,6 +116,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.129（2026-12-12）— 参考渲染器补展示面与 overlay 面（深化）
+
+**对标深化（R2 续）**：40 原语中未覆盖的展示面与 overlay 面本轮补齐——
+timeline/diff/markdown（纯文本不注 HTML）/spinner/toast；
+logs（订阅 source_event 追加 + max_lines 裁剪）、modal（事件显隐）、
+confirm（真实派发）、drawer、popover；data-grid 全量渲染；
+list/json-view/tree 与 table 行同理为带键名占位（数据归状态绑定，不虚构）。
+
+**判据**：`tests/test_sdui_renderer.py` +1（node 真实执行 11 类断言）。
+**差距变化**：`gap_open` 仍为 0（深化项，参考渲染器覆盖面至此完整两轮）。
+
 ### 0.2.128（2026-12-12）— 参考渲染器覆盖面扩展（深化：14 原语分支）
 
 **对标深化（R2 续）**：0.2.125 渲染器只覆盖核心类型，其余走降级分支

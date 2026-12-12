@@ -3162,3 +3162,28 @@ status variant、empty 文案、breadcrumb 分隔计数。
 全量：`1689 passed, 2 skipped`（0.2.127 基线）→ 加 1 条后 `1690 passed, 2 skipped`。
 
 ## 0.2.127
+## 0.2.129 — 参考渲染器补齐展示面与 overlay 面（深化：剩余原语全覆盖）（2026-12-12）
+
+**对标深化（R2 续）**：40 原语中此前未被参考渲染器覆盖的展示面与
+overlay 面本轮补齐（每分支仍镜像原语契约，诚实性优先于覆盖率）：
+
+- 展示面：`timeline`（点/标签/时间/详情）、`diff`（新旧双栏背景区分）、
+  `markdown`（**仅文本渲染**——textContent，绝不注入 HTML，自定义渲染器可解析）、
+  `spinner`、`toast`；
+- 事件驱动面：`logs` 订阅 `source_event` 追加行（载荷兼容
+  `{line}|{text}|裸字符串`，`max_lines` 裁剪最旧，`auto_scroll` 守卫式滚动）；
+  `modal` 由 open/close_event 显隐（默认隐藏，子节点入 box）；
+- `confirm`：Cancel 隐藏自身、Confirm 经 forge.call 派发 action；
+- `drawer`（position/width 侧栏）、`popover`（trigger 文本 + placement）；
+- 数据面：`data-grid` 全量渲染（columns+data 内联，行真实画出）；
+  `list`/`json-view`/`tree` 的数据在状态键里不在树里——与 table 行同理，
+  渲染带键名的 schema 占位，**不虚构数据**。
+
+**测试**（`tests/test_sdui_renderer.py` +1 条判据，node 真实执行）：
+11 类新原语断言——timeline 项、diff 双栏、markdown 纯文本不注 HTML、
+logs 三事件追加 + max_lines 裁剪、modal 开/关事件、confirm 点击派发命令、
+data-grid 行、list 占位点名状态键、drawer 侧位宽、spinner 尺寸、toast 文案。
+
+全量：`1690 passed, 2 skipped`（0.2.128 基线）→ 加 1 条后 `1691 passed, 2 skipped`。
+
+## 0.2.128
