@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.66（2026-12-12）— 打包格式插件化（"任意功能都插件"第六站）
+
+**对标发现（生态位收尾）**：打包格式（deb/appimage/rpm/windows/macos）
+此前是 `installer.py` 的手写分派链；本轮变为插件注册表驱动。
+
+**本轮改动**：`pkg/packaging_plugin.py` 的 `PackagingFormatPlugin` + 五内建
+格式；`installer_path`/`create_installer`/`verify_installer` 三处改注册表
+驱动（格式的 builder 与错误文案逐字不变；插件有格式特有 verify 钩子，
+坏的 verify 绝不判失败好构建）。
+
+**判据**：`tests/test_packaging_format_plugins.py` 15 条。
+**差距变化**：`gap_open` 仍为 0（深化项），打包器支持面由「框架写死」变为
+「插件注册表驱动」，第三方可加任意平台格式。
+
 ### 0.2.65（2026-12-12）— MCP 工具面插件化（"任意功能都插件"第五站）
 
 **对标发现（顶层规则延续）**：智能体工具集此前是 `mcp/server.py` 的手写表

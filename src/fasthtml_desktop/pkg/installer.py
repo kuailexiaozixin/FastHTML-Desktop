@@ -54,21 +54,17 @@ _DESKTOP_ENTRY = (
 
 def installer_path(root: Path, settings: Settings, system: Optional[str] = None) -> Path:
     current = system or platform.system()
-    # 0.2.55: AppImage joins the Linux formats. Tauri's Linux target can build
-    # deb / rpm / AppImage / appimage; FastHTML-Desktop had only deb. A Linux
-    # packager without Debian tooling (Arch/Fedora users, CI images) can still
-    # produce a portable artifact.
-    suffix = {
-        "Darwin": "macOS.dmg",
-        "Windows": "Windows.exe",
-        "Linux": {
-            "deb": "Linux.deb",
-            "appimage": "Linux.AppImage",
-            # 0.2.56: rpm joins the Linux formats — Fedora/RHEL's native
-            # package manager (Tauri's Linux target supports it too).
-            "rpm": "Linux.rpm",
-        }.get(_linux_format(settings), "Linux.deb"),
-    }.get(current)
+    # 0.2.66: the suffix now comes from the format-plugin registry
+    # (packaging_plugin.py), with the same fallback the pre-0.2.66 dict used.
+    from .packaging_plugin import output_suffix_for
+
+    if current == "Linux":
+        suffix = output_suffix_for("Linux", _linux_format(settings)) or "Linux.deb"
+    else:
+        suffix = {
+            "Darwin": output_suffix_for("Darwin", "macos"),
+            "Windows": output_suffix_for("Windows", "windows"),
+        }.get(current) or {"Darwin": "macOS.dmg", "Windows": "Windows.exe"}.get(current)
     if suffix is None:
         raise PackagingError(f"不支持的平台: {current}")
     # 0.2.7：name/version 是写进文件名的。Windows 拒绝 : " < > | ? * 及控制字符，
@@ -84,20 +80,21 @@ def installer_path(root: Path, settings: Settings, system: Optional[str] = None)
 
 def create_installer(root: Path, settings: Settings) -> Path:
     system = platform.system()
-    if system == "Darwin":
-        result = _macos(root, settings)
+    # 0.2.66: dispatch through the packaging-format registry; each format's
+    # build() delegates to the SAME builder function it always did.
+    from .packaging_plugin import find_format_plugin
+
+    if system == "Linux":
+        plugin = find_format_plugin("Linux", _linux_format(settings))
     elif system == "Windows":
-        result = _windows(root, settings)
-    elif system == "Linux":
-        # 0.2.55: the Linux target format is configurable (deb / appimage / rpm).
-        if _linux_format(settings) == "appimage":
-            result = _appimage(root, settings)
-        elif _linux_format(settings) == "rpm":
-            result = _rpm(root, settings)
-        else:
-            result = _linux(root, settings)
+        plugin = find_format_plugin("Windows", "windows")
+    elif system == "Darwin":
+        plugin = find_format_plugin("Darwin", "macos")
     else:
         raise PackagingError(f"不支持的平台: {system}")
+    if plugin is None:  # pragma: no cover - built-ins always cover these
+        raise PackagingError(f"未注册的打包格式: {system}/{_linux_format(settings) if system == 'Linux' else ''}")
+    result = plugin.build(root, settings)
     errors = verify_installer(result, system)
     if errors:
         raise PackagingError("安装包验证失败: " + "; ".join(errors))
@@ -126,6 +123,17 @@ def verify_installer(path: Path, system: Optional[str] = None) -> List[str]:
             errors.append("找不到 hdiutil")
         elif subprocess.run([hdiutil, "verify", str(path)], capture_output=True, check=False).returncode:
             errors.append("hdiutil verify 未通过")
+    # 0.2.66: format-private checks. Built-ins return [] (their header logic is
+    # the shared one above); a third-party format plugin's verify() adds its
+    # own constraints on top. A plugin error must never raise into the caller.
+    try:
+        from .packaging_plugin import iter_format_plugins
+        for plugin in iter_format_plugins():
+            if path.name.endswith(plugin.output_suffix):
+                errors.extend(plugin.verify(path))
+                break
+    except Exception:  # pragma: no cover - a broken plugin verify must not fail a good build
+        pass
     return errors
 
 

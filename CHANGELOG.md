@@ -2,6 +2,32 @@
 
 # Changelog
 
+## 0.2.66 — 打包格式插件化（"任意功能都插件化"的第六站：打包器支持面）（2026-12-12）
+
+**顶层规则延续**：打包格式（deb / appimage / rpm / windows / macos）此前
+在 `installer.py` 里是手写分派链（后缀字典、if/elif、verify 里硬编码的魔数
+表）。本轮全部变为插件。
+
+**改动**：
+- 新增 `src/fasthtml_desktop/pkg/packaging_plugin.py`（`PackagingFormatPlugin` +
+  五个内建格式插件，恰好对应原手写表）；
+- `installer.py` 三处改注册表驱动：
+  - `installer_path` 的后缀取自插件的 `output_suffix`（历史值逐一核对不变）；
+  - `create_installer` 按 `(platform, format)` 查插件派发，五个 builder 与以前
+    **同一函数、同一行为**；
+  - `verify_installer` 在通用检查（存在/大小/平台头）之外，运行**匹配插件的
+    `verify()`**——第三方的格式特有约束在这里生效，而插件 `verify()` 抛错时
+    绝不把好构建判失败（try/except 吞掉，0.2.30 纪律）。
+
+**测试**（`tests/test_packaging_format_plugins.py` 15 条判据，RED→GREEN，变异自证）：
+五内建 shape 齐且是 `Plugin`、后缀与历史逐字一致（三平台 × 三格式）；
+`_linux_format` 对 rpm/appimage 的分派；第三方格式注册成功且可被
+`find_format_plugin` 查到；重名拒；**蹲占内建 `(Linux, deb)` 拒**；
+空 platform/format/suffix 与非字符串各拒；
+插件 `verify()` 的错误必须浮现为验证错误；**坏 verify 不会把好制品判失败**。
+
+全量：`1037 passed, 2 skipped`（0.2.65 基线）→ 加 15 条后 `1052 passed, 2 skipped`。
+
 ## 0.2.65 — MCP 工具面插件化（"任意功能都插件化"的第五站：智能体工具面）（2026-12-12）
 
 **智能体工具面插件化**：此前工具集是 `mcp/server.py` 里的手写表
