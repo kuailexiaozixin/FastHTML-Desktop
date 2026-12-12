@@ -221,3 +221,70 @@ def test_settings_interval_starts_the_thread(settings):
     finally:
         plugin.on_event("closing")
         assert plugin._stop.is_set()
+
+
+# --- backoff (0.2.88) -------------------------------------------------------------------
+
+def test_next_delay_doubles_on_failure_and_caps():
+    from fasthtml_desktop.plugins.core import _next_delay
+
+    base = 10.0
+    delay = base
+    sequence = []
+    for _ in range(5):
+        delay = _next_delay(delay, failed=True, base=base)
+        sequence.append(delay)
+    assert sequence == [20.0, 40.0, 80.0, 80.0, 80.0], sequence   # capped at 8x
+
+
+def test_next_delay_resets_on_success():
+    from fasthtml_desktop.plugins.core import _next_delay
+
+    assert _next_delay(80.0, failed=False, base=10.0) == 10.0
+    assert _next_delay(10.0, failed=False, base=10.0) == 10.0
+
+
+def test_next_delay_from_zero_current():
+    from fasthtml_desktop.plugins.core import _next_delay
+
+    assert _next_delay(0.0, failed=True, base=10.0) == 20.0
+
+
+def test_repeated_failures_spread_out(settings, monkeypatch):
+    """Integration: three failing polls must take materially longer than the
+    base cadence would (0.05+0.10+0.20 ≈ 0.35s nominal; assert a floor that
+    the un-backed-off 0.15s cannot reach)."""
+    s, _cfg = settings
+    app = Application(s)
+    fake = _FakeUpdater([RuntimeError("down")] * 10)
+    monkeypatch.setattr(app, "application_updater", fake)
+    monkeypatch.setattr(app.bridge, "emit", lambda *a, **kw: None)
+    scheduled = ApplicationUpdatePlugin(check_interval_s=0.05)
+    started = time.monotonic()
+    try:
+        scheduled.setup(app)
+        assert _wait_until(lambda: fake.calls >= 3, timeout=5.0)
+        elapsed = time.monotonic() - started
+        assert elapsed >= 0.25, (
+            f"3 failing polls took {elapsed:.2f}s — backoff did not spread them "
+            f"(un-backed-off cadence would be ~0.15s)")
+    finally:
+        scheduled.on_event("closing")
+
+
+def test_code_minus_one_counts_as_failure_for_backoff(settings, monkeypatch):
+    """The updater reports transport failure as code=-1 DATA, not an exception —
+    the scheduler must still back off on it."""
+    s, _cfg = settings
+    app = Application(s)
+    fake = _FakeUpdater([{"code": -1, "msg": "unreachable"}] * 10)
+    monkeypatch.setattr(app, "application_updater", fake)
+    monkeypatch.setattr(app.bridge, "emit", lambda *a, **kw: None)
+    scheduled = ApplicationUpdatePlugin(check_interval_s=0.05)
+    started = time.monotonic()
+    try:
+        scheduled.setup(app)
+        assert _wait_until(lambda: fake.calls >= 3, timeout=5.0)
+        assert time.monotonic() - started >= 0.25
+    finally:
+        scheduled.on_event("closing")

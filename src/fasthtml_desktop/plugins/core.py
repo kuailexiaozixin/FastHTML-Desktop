@@ -67,6 +67,20 @@ class StoragePlugin(_CoreApiPlugin):
     name = "storage"
 
 
+def _next_delay(current: float, failed: bool, base: float) -> float:
+    """The scheduler's next wait after a poll (0.2.88 backoff, pure).
+
+    A failure (exception, or a ``code < 0`` result — the updater reports
+    transport/format failures as data, not exceptions) doubles the wait,
+    capped at 8x the base interval; any answered check resets to the base.
+    Pure so the sequence is unit-testable without sleeping.
+    """
+    if failed:
+        doubled = (current or base) * 2
+        return min(doubled, base * 8) if base > 0 else current
+    return base
+
+
 class ApplicationUpdatePlugin(_CoreApiPlugin):
     """The updater group, plus optional scheduled checks (0.2.87).
 
@@ -78,6 +92,10 @@ class ApplicationUpdatePlugin(_CoreApiPlugin):
     group never schedules (the same least-privilege rule as its commands).
     With no interval configured (the default), behaviour is exactly the
     pre-0.2.87 manual check.
+
+    0.2.88: failed polls (exception or ``code < 0``) back off exponentially
+    (2x per failure, capped at 8x the base interval); any answered check
+    resets the cadence to the base interval.
     """
 
     name = "applicationUpdate"
@@ -112,12 +130,22 @@ class ApplicationUpdatePlugin(_CoreApiPlugin):
             self._thread.start()
 
     def _schedule_loop(self) -> None:
-        while not self._stop.wait(self._interval_s):
+        # 0.2.88: exponential backoff on failure (exception OR code < 0 — the
+        # updater reports transport/format failures as code -1 data), capped
+        # at 8x the base interval; any answered check resets the cadence.
+        delay = self._interval_s
+        while not self._stop.wait(delay):
+            failed = True
+            result: Any = None
             try:
                 result = self._app.application_updater.check()
+                failed = not (isinstance(result, Mapping)
+                              and isinstance(result.get("code"), int)
+                              and result.get("code", -1) >= 0)
             except Exception:
-                continue    # a failed poll must never kill the scheduler
-            if isinstance(result, Mapping) and result.get("code") == 0:
+                failed = True
+            delay = _next_delay(delay, failed, self._interval_s)
+            if not failed and isinstance(result, Mapping) and result.get("code") == 0:
                 try:
                     self._app.bridge.emit("applicationUpdate.available", dict(result))
                 except Exception:
