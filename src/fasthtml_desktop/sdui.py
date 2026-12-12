@@ -656,7 +656,7 @@ _SDUI_PROVIDERS: dict[str, Callable[[], Awaitable[tuple[dict[str, Any], dict[str
 
 def register_sdui_provider(
     name: str,
-    provider: Callable[[], Awaitable[tuple[dict[str, Any], dict[str, Any]]]],
+    provider: Callable[[], Awaitable[tuple[dict[str, Any], dict[str, Any]]]] | object,
 ) -> None:
     """Register an SDUI provider by name.
 
@@ -669,9 +669,42 @@ def register_sdui_provider(
          later, at render time, far from the registration site;
       3. registering the SAME name twice silently overwrote the first provider —
          a name collision lost a provider with no error.
+
+    0.2.64 accepts EITHER a bare async callable (the original contract,
+    unchanged) OR a :class:`~fasthtml_desktop.plugin.SduiProviderPlugin`
+    instance, whose ``provide`` method is registered. A plugin is validated by
+    the plugin protocol (``validate_plugin``), and the given ``name`` must AGREE
+    with the plugin's declared namespace — a plugin cannot silently register
+    under a name it does not own.
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("SDUI provider 名称必须是非空字符串")
+    name = name.strip()
+
+    # 0.2.64: plugin instance path.
+    from .plugin import Plugin, validate_plugin
+
+    if isinstance(provider, Plugin):
+        namespace = validate_plugin(provider)
+        if namespace != name:
+            raise ValueError(
+                f"SDUI provider 名称 {name!r} 与插件自声明的命名空间 {namespace!r} 不一致（已拒绝）"
+            )
+        provide = getattr(provider, "provide", None)
+        if not callable(provide):
+            raise ValueError(f"SDUI provider 插件 {namespace!r} 必须提供 provide() 方法")
+        # 0.2.64: an inherited-but-not-overridden provide() (the base raises
+        # NotImplementedError at call time) is a registration-time bug, not a
+        # render-time one — refuse it now so `get_sdui_provider(name)()` never
+        # resolves to unimplemented code.
+        from .plugin import SduiProviderPlugin
+        if type(provider).provide is SduiProviderPlugin.provide:
+            raise ValueError(
+                f"SDUI provider 插件 {namespace!r} 没有重写 provide()"
+                f"（{type(provider).__name__} 必须实现 provide()）"
+            )
+        provider = provide  # register the bound method
+
     if not callable(provider):
         raise ValueError(f"SDUI provider 必须是可调用对象（async 函数）: {name}")
     # 0.2.32: iscoroutinefunction 覆盖 async def 与 async __call__ 的可调用对象，

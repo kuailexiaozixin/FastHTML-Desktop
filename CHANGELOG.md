@@ -2,6 +2,37 @@
 
 # Changelog
 
+## 0.2.64 — SDUI 提供者注册表统一到插件协议（"任何功能都插件化"的第四站）（2026-12-12）
+
+**顶层规则延续**：SDUI 提供者注册表（`register_sdui_provider`）此前是**并行的一条注册
+形制**。本轮把它并入 0.2.43 的插件协议，让一个插件对象能**同时**贡献 SDUI 界面
+与 RPC 命令（Tauri 的主流插件正是多面一体的）。
+
+**改动**：
+- `plugin.py` 新增 `SduiProviderPlugin(Plugin)`：`provide()` 为 async 抽象方法，
+  仍可重写 `commands()`/`setup()`；基类 `provide()` 抛带具体类名的
+  `NotImplementedError`；
+- `sdui.register_sdui_provider(name, provider)` 接受两种形态：
+  ① **裸 async callable**（0.2.32 契约逐字不变）；
+  ② **`Plugin` 实例**：经 `validate_plugin` 校验；`name` 必须与插件自声明的
+  命名空间**一致**（不一致拒绝，不让插件悄悄换名注册）；
+  `provide` 必须为 async 且**必须已被重写**（继承而未重写的基类 `provide`
+  是注册期 bug，不是渲染期 bug——直接拒）。
+
+**测试**（`tests/test_sdui_provider_plugin.py` 12 条判据，RED→GREEN，
+变异自证）：插件注册并解析出 (tree, state)；**同插件同时贡献 RPC 命令**
+（`Application(plugins=[Dashboard()])` 后 `dashboard.refresh` 可调）；
+名字不一致拒、未重写 `provide` 拒、非 async `provide` 拒、坏 slug 拒、重复拒；
+**裸 callable 仍可注册**（向后兼容）；同步函数仍拒；基类 `provide` 报错可诊断；
+`SduiProviderPlugin` 是 `Plugin` 子类；全程解析路径可用。
+既有 15 条 0.2.32 判据零改动仍全绿。
+
+**过程如实记录**：第一版漏了「未重写的基类 provide」检查——判据
+`test_a_plugin_without_provide_is_refused` 当即把它抓出来（继承的基方法
+能注册、调用才抛）。改为注册期拒绝：提供者必须真的实现界面。
+
+全量：`1009 passed, 2 skipped`（0.2.63 基线）→ 加 12 条后 `1021 passed, 2 skipped`。
+
 ## 0.2.63 — 第五个官方插件 `DesktopEntryPlugin`（"任意功能都插件化"的集成面）（2026-12-12）
 
 **集成面插件化**：「任何功能都插件化，包括已有的功能」。此前 `desktop/entries.py`

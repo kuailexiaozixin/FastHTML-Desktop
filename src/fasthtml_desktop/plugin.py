@@ -100,6 +100,39 @@ class Plugin:
         return f"<{type(self).__name__} name={self.name!r}>"
 
 
+class SduiProviderPlugin(Plugin):
+    """A plugin that supplies an SDUI screen (0.2.64).
+
+    An SDUI provider is an async callable returning ``(ui_tree, initial_state)``
+    — the contract ``register_sdui_provider`` has always enforced (0.2.32).
+    This subclass lets a provider be an ordinary plugin, so ONE object can
+    contribute both surfaces at once:
+
+        class Dashboard(SduiProviderPlugin):
+            name = "dashboard"
+
+            async def provide(self):
+                return {"type": "column", "props": {"children": []}}, {"count": 0}
+
+            def commands(self):
+                return {"refresh": self.refresh}
+
+        app = Application(settings, plugins=[Dashboard()])
+        register_sdui_provider("dashboard", Dashboard())   # or via the app
+
+    Registering through ``register_sdui_provider`` validates the plugin like any
+    other (``validate_plugin``), requires ``provide`` to be async, and REFUSES a
+    ``name`` that disagrees with the plugin's declared namespace — a plugin
+    cannot silently register under a name it does not own.
+    """
+
+    async def provide(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return ``(ui_tree, initial_state)`` for this provider's screen."""
+        raise NotImplementedError(
+            f"{type(self).__name__} 必须实现 provide()（async，返回 (ui_tree, initial_state)）"
+        )
+
+
 def validate_plugin(plugin: Any) -> str:
     """Validate one plugin and return its namespace.
 

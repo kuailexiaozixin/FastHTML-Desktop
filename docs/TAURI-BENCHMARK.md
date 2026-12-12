@@ -88,6 +88,21 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.64（2026-12-12）— SDUI 提供者注册表统一到插件协议（"任意功能都插件"第四站）
+
+**对标发现（顶层规则延续）**：SDUI 提供者注册表是**并行的一条注册形制**。
+本轮把它并入插件协议：一个插件对象能同时贡献 SDUI 界面与 RPC 命令——
+这正是 Tauri 插件的真实形态（一个 `tauri-plugin-*` 同时是命令面、事件面、
+与（可选的）UI 面）。
+
+**本轮改动**：`SduiProviderPlugin` 基类（async `provide()`）；`register_sdui_provider`
+接受插件实例（`validate_plugin` 校验 + 名字必须一致 + `provide` 必须重写且
+async）；裸 callable 路径逐字节不变。
+
+**判据**：`tests/test_sdui_provider_plugin.py` 12 条。
+**差距变化**：`gap_open` 仍为 0（深化项），注册表形制归一：RPC 核心、CLI 命令、
+SDUI 提供者三处全部走插件协议。
+
 ### 0.2.63（2026-12-12）— 生态深化：`desktop-integration` 插件（"任意功能都插件"第四站）
 
 **对标发现（生态位）**：桌面集成（.desktop/.app/.lnk 与 launcher 文件）此前
