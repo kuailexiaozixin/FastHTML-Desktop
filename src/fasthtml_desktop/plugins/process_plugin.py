@@ -44,7 +44,9 @@ The runner/spawner are injectable, so tests never spawn a real process.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import signal
 import subprocess
 import threading
 from collections import deque
@@ -78,11 +80,63 @@ def _default_spawner(argv, cwd, env, stdin_mode="devnull"):
 
     ``stdin_mode="pipe"`` wires a writable stdin (see ``writeStdin``);
     anything else leaves stdin as DEVNULL (0.2.79 behaviour, unchanged).
+
+    0.2.138: the child starts in its OWN process group so ``closing`` can
+    kill the whole tree (a child that spawns its own children must not leave
+    grandchildren running after the app exits). POSIX uses a new session;
+    Windows uses CREATE_NEW_PROCESS_GROUP — a flag, not a shell.
     """
+    popen_kwargs: dict[str, Any] = {}
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+    elif os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     return subprocess.Popen(
         argv, cwd=cwd, env=env,
         stdin=subprocess.PIPE if stdin_mode == "pipe" else subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kwargs)
+
+
+def _kill_process_group(pid: int) -> bool:
+    """Best-effort kill of the whole process group/tree rooted at *pid* (0.2.138).
+
+    POSIX: the child was started with ``start_new_session=True``, so its pgid
+    equals its pid and ``killpg`` reaches its descendants. Windows:
+    ``taskkill /T /F /PID`` takes the OS process tree. Either way this is
+    deliberately best-effort: the caller still kills the direct child, so a
+    group-kill failure never leaves the previous behaviour broken.
+    """
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        if os.name == "posix":
+            os.killpg(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+            return True
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(pid)],
+                capture_output=True, timeout=10, check=False)
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def _kill_handle(handle: Any) -> bool:
+    """Kill a spawned child, then its group/tree (0.2.138; keep doubles safe)."""
+    killed = False
+    killer = getattr(handle, "kill", None)
+    if callable(killer):
+        try:
+            killer()
+            killed = True
+        except Exception:
+            killed = False
+    # Group/tree killing is only attempted for REAL Popen handles: a test
+    # double or another spawner's object must never reach taskkill/killpg.
+    if isinstance(handle, subprocess.Popen):
+        _kill_process_group(int(getattr(handle, "pid", 0) or 0))
+    return killed
 
 
 class ProcessPlugin(Plugin):
@@ -221,10 +275,7 @@ class ProcessPlugin(Plugin):
             entries = list(self._children.values())
             self._children.clear()
         for entry in entries:
-            try:
-                entry["handle"].kill()
-            except Exception:
-                pass
+            _kill_handle(entry["handle"])
 
     # --- commands --------------------------------------------------------------------------
 
@@ -389,8 +440,7 @@ class ProcessPlugin(Plugin):
     def _kill(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         child_id, entry = self._child(kwargs.get("id", args[0] if args else None))
         try:
-            entry["handle"].kill()
-            killed = True
+            killed = _kill_handle(entry["handle"])
         except Exception:
             killed = False
         with self._lock:

@@ -148,7 +148,7 @@ Twelve first-party plugins ship with the framework (all behind the same gate):
 | `fs` | Confined file operations + debounced directory watch | — |
 | `tray` | System-tray icon with menu | `.[tray]` |
 | `dialog` | File/save/directory dialogs | — |
-| `process` | Allowlisted subprocesses: run, spawn with streaming stdout/stderr/exit events and writable stdin | — |
+| `process` | Allowlisted subprocesses: run, spawn with streaming stdout/stderr/exit events, writable stdin, and process-group kill (no grandchildren survive `closing`) | — |
 
 The Windows toast route is **frozen-app honest** (0.2.136): inside a packaged
 build it probes the WinRT toast runtime and hands `CreateToastNotifier` the

@@ -116,6 +116,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.138（2026-12-13）— `process` 进程组/进程树杀死
+
+**缺陷修复**：旧实现只杀直接子进程，子进程再拉起的孙进程会在应用退出后存活。
+本轮让 spawn 进入独立进程组（POSIX 新会话 / Windows CREATE_NEW_PROCESS_GROUP），
+closing/kill 走 `killpg` / `taskkill /T` 整树杀死；仅真实 Popen 句柄生效，
+测试替身/自定义 spawner 不触外部命令；组杀失败回落直接 kill。
+
+**判据**：`tests/test_process_process_group.py` 5 条。
+**差距变化**：`gap_open=0`；进程生命周期正确性加深。
+
 ### 0.2.137（2026-12-13）— `process.exit`/`poll` 等待管道排空
 
 **缺陷修复**：`handle.wait()` 只代表进程消失，不代表管道排空；旧代码此刻即

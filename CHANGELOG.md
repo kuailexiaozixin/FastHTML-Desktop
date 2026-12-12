@@ -3428,3 +3428,31 @@ CDN 的既有提示）。
 全量：`1737 → 1739 passed, 2 skipped`。
 
 ## 0.2.136
+## 0.2.138 — `process` 进程组/进程树杀死（修复孙进程孤儿）（2026-12-13）
+
+**缺陷修复（process 插件生命周期审查）**：旧代码 `closing`/`process.kill` 只杀
+直接子进程；如果子进程自己拉起子进程，应用退出后这些**孙进程**仍会存活——继续
+占用管道、文件、CPU。文档里「no orphans」只覆盖了一层，与现实不符。
+
+**改动**（`src/fasthtml_desktop/plugins/process_plugin.py`）：
+- `_default_spawner` 让子进程进入**自己的进程组**：POSIX `start_new_session=True`；
+  Windows `creationflags=CREATE_NEW_PROCESS_GROUP`（不是 shell，也不是放宽名单）；
+- 新增 `_kill_process_group(pid)` 与 `_kill_handle(handle)`：先杀直接子进程，
+  再 best-effort 杀整组/整树——POSIX `killpg`（新会话保证 pgid=pid）；
+  Windows `taskkill /T /F /PID`（带超时）；**仅对真实 `subprocess.Popen`
+  句柄生效**，测试替基/自定义 spawner 的非 Popen 对象绝不触发 taskkill/killpg；
+- 组杀失败仍回落到直接 kill（不会比旧行为更差）；
+- 直接子进程被杀、`_children` 清空、killed 返回值的既有契约不变。
+
+**测试**（`tests/test_process_process_group.py` 5 条 + 进程三套件全绿，
+RED→GREEN，变异自证）：spawner 进程组标志按平台断言；真实 Popen 句柄的
+closing/kill 触发进程组杀死且直接子进程仍被杀；非 Popen 不触组；
+组杀失败回落。变异自证：摘掉组杀调用 → 2 条组杀判据红；恢复后零残留。
+
+**浏览器前后验证**：本轮改服务端子进程生命周期，UI 面不涉及；用同一应用实例
+前后各跑一次浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML
+CDN 的既有提示）。
+
+全量：`1739 → 1744 passed, 2 skipped`。
+
+## 0.2.137
