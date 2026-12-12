@@ -21,6 +21,20 @@ from fasthtml_desktop import (
     register_reactive_provider,
 )
 from fasthtml_desktop.sdui import _REACTIVE_PROVIDERS, _SDUI_PROVIDERS, node
+from fasthtml_desktop.settings import Settings
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    p = tmp_path / "forge.toml"
+    p.write_text(
+        '[project]\nname="RB"\nslug="rbt"\nversion="1.0.0"\n'
+        'identifier="com.x.rbt"\ndeveloper="D"\nformat=6\n'
+        '[compatibility]\npythonApi="1"\njavascriptApi="1"\ndataSchema="1"\n',
+        encoding="utf-8",
+    )
+    return Settings.load(p)
 
 
 @pytest.fixture(autouse=True)
@@ -207,3 +221,103 @@ def test_view_errors_surface_at_render_not_registration():
     provider = ReactiveProvider(_boom, {})
     with pytest.raises(RuntimeError, match="view exploded"):
         provider.tree()
+
+
+# --- Application binding (0.2.122): update() becomes a bridge event --------------------------
+
+@pytest.fixture
+def _app(settings):
+    from fasthtml_desktop import Application
+    return Application(settings)
+
+
+def _record_emit(monkeypatch, app):
+    events = []
+
+    def _emit(event, data, window=None):
+        events.append((event, data, window))
+
+    monkeypatch.setattr(app.bridge, "emit", _emit)
+    return events
+
+
+@pytest.fixture(autouse=True)
+def _clean_bindings():
+    yield
+    for name in ("bound-switch", "bound-counter"):
+        _REACTIVE_PROVIDERS.pop(name, None)
+        _SDUI_PROVIDERS.pop(name, None)
+
+
+def test_bind_wires_updates_to_bridge_events(settings, monkeypatch, _app):
+    provider = register_reactive_provider("bound-switch", _switch_view,
+                                          {"on": False, "count": 0})
+    events = _record_emit(monkeypatch, _app)
+    returned = _app.bind_reactive_provider("bound-switch")
+    assert returned is provider
+
+    tree = provider.update({"on": True})
+    assert events == [("sdui.bound-switch", tree, None)], events
+    assert events[0][1]["children"][0]["props"]["content"] == "on", events
+
+
+def test_bind_without_binding_emits_nothing(settings, monkeypatch, _app):
+    """Unbound providers stay silent — binding is opt-in (no construction magic)."""
+    provider = register_reactive_provider("bound-switch", _switch_view,
+                                          {"on": False, "count": 0})
+    events = _record_emit(monkeypatch, _app)
+    provider.update({"on": True})
+    assert events == [], events
+
+
+def test_bind_routes_to_a_window_label(settings, monkeypatch, _app):
+    provider = register_reactive_provider("bound-switch", _switch_view,
+                                          {"on": False, "count": 0})
+    events = _record_emit(monkeypatch, _app)
+    _app.bind_reactive_provider("bound-switch", window="aux")
+    provider.update({"count": 5})
+    assert len(events) == 1 and events[0][0] == "sdui.bound-switch", events
+    assert events[0][2] == "aux", events          # routed to the aux window
+
+
+def test_bind_unknown_name_raises_listing_available(settings, _app):
+    register_reactive_provider("bound-switch", _switch_view, {"on": False, "count": 0})
+    with pytest.raises(ValueError, match="未注册"):
+        _app.bind_reactive_provider("ghost")
+    try:
+        _app.bind_reactive_provider("ghost")
+    except ValueError as exc:
+        assert "bound-switch" in str(exc), exc    # the available list names it
+
+
+def test_rebinding_replaces_the_previous_sink(settings, monkeypatch, _app):
+    provider = register_reactive_provider("bound-counter", _switch_view,
+                                          {"on": False, "count": 0})
+    events = _record_emit(monkeypatch, _app)
+    _app.bind_reactive_provider("bound-counter", window="main")
+    _app.bind_reactive_provider("bound-counter", window="aux")
+    provider.update({"count": 9})
+    assert len(events) == 1 and events[0][2] == "aux", \
+        f"only the latest binding may fire: {events}"
+
+
+def test_set_on_change_validation(settings):
+    provider = ReactiveProvider(_switch_view, {"on": False, "count": 0})
+    with pytest.raises(ValueError, match="on_change"):
+        provider.set_on_change("not-callable")  # type: ignore[arg-type]
+    seen = []
+    provider.set_on_change(seen.append)
+    provider.update({"on": True})
+    assert len(seen) == 1, seen
+    provider.set_on_change(None)                # unwired: silent again
+    provider.update({"on": False})
+    assert len(seen) == 1, seen
+
+
+def test_bound_empty_patch_emits_nothing(settings, monkeypatch, _app):
+    provider = register_reactive_provider("bound-switch", _switch_view,
+                                          {"on": False, "count": 0})
+    events = _record_emit(monkeypatch, _app)
+    _app.bind_reactive_provider("bound-switch")
+    provider.update({})
+    assert events == [], events

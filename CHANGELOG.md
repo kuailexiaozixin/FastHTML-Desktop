@@ -3002,3 +3002,25 @@ on_change 携带新树且空 patch 不发、sink 抛错不炸 update、view 篡�
 全量：`1637 passed, 2 skipped`（0.2.120 基线）→ 加 20 条后 `1657 passed, 2 skipped`。
 
 ## 0.2.120
+## 0.2.122 — reactive provider 的框架级接线（深化：R2 续，update 即桥事件）（2026-12-12）
+
+**对标深化（R2 第二块）**：0.2.121 给了绑定模型，但「状态变了→新树上窗」
+仍要应用自己接线（存回调、调 emit）。本轮补框架级接线（仍诚实：框架没有
+渲染循环，这一环是显式绑定而非隐式魔法）：
+
+- `Application.bind_reactive_provider(name, window=None)`：把已注册的
+  reactive provider 的 on_change 接到 `bridge.emit("sdui.<name>", tree)`，
+  可按窗口 label 路由；返回 provider 本人；
+- 未知名字 `ValueError` 点名已注册清单（从不静默绑空）；
+- 重绑替换旧 sink（不会双发）；未绑定的 provider 保持静默（绑定须显式）；
+- `ReactiveProvider.set_on_change(fn|None)` 为接线缝（非可调用拒绝、None 撤绑）；
+- 空 patch 不发事件（0.2.121 语义在接线面同样成立）。
+
+**测试**（`tests/test_sdui_reactive.py` +7 条判据，RED→GREEN，变异自证）：
+绑定后 update 即桥事件（事件名/载荷/window 三查）、未绑静默、
+label 路由、重绑只发最新 sink、未知名字点名清单、set_on_change
+校验与撤绑、空 patch 不发。
+
+全量：`1657 passed, 2 skipped`（0.2.121 基线）→ 加 7 条后 `1664 passed, 2 skipped`。
+
+## 0.2.121

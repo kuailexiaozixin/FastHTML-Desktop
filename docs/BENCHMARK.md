@@ -17,7 +17,7 @@
 | # | 差距项 | 层 | gpui / rune 能力 | 本框架口径 | 状态 |
 |---|---|---|---|---|---|
 | R1 | 渲染范式 | 架构 | GPU 直绘（Metal/DirectX 11/wgpu，120fps） | 系统 WebView（HTML/CSS 原生排版渲染） | **定位差异**（语言栈+WebView 路线，非缺陷；同 §5 口径） |
-| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **推进中**（0.2.121 `ReactiveProvider` 落地：`view(state)` 绑定模型 + 与经典注册表互通；向窗口的变更推送仍归应用代码——框架无渲染循环，此点文档化，不冒充全量对偶） |
+| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **推进中**（0.2.121 绑定模型 + 0.2.122 `Application.bind_reactive_provider` 框架级接线：update 即发 `sdui.<name>` 桥事件、可按 label 路由；框架无渲染循环这一条文档化保留） |
 | R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **推进中**（0.2.120 `dump_tree`/`dump_provider` 已落地；截图面 pywebview 无 API、脚本驱动仍开放） |
 | R4 | 布局与样式表达 | 模块 | flexbox（Taffy）+ Tailwind 式方法链样式 | WebView CSS flexbox（平台原生即合格）+ SDUI 40 原语映射 | 平台覆盖 |
 | R5 | 动画与弹簧 | 功能 | rune springs / gpui animations | WebView CSS transitions/animations | 平台覆盖 |
@@ -115,6 +115,19 @@
 > 扩充、打包器支持面）。
 
 ## 3. 本轮对标记录
+
+### 0.2.122（2026-12-12）— reactive provider 的框架级接线（深化：R2 第二块）
+
+**对标深化（R2）**：0.2.121 给了绑定模型，但「状态变了→新树上窗」仍要应用
+自己接线（存回调、调 emit）。本轮补框架级接线（仍诚实：显式绑定，非隐式魔法）：
+
+**本轮改动**：`Application.bind_reactive_provider(name, window=None)`——把已注册
+reactive provider 的 on_change 接到 `bridge.emit("sdui.<name>", tree)`，
+可按窗口 label 路由；未知名字点名清单；重绑替换旧 sink；未绑保持静默；
+`ReactiveProvider.set_on_change` 为接线缝（校验 + None 撤绑）。
+
+**判据**：`tests/test_sdui_reactive.py` +7 条。
+**差距变化**：R2 推进中（框架级接线落地；JS 侧渲染器消费仍为应用面）；`gap_open` 仍为 2。
 
 ### 0.2.121（2026-12-12）— 响应式 SDUI 绑定（深化：R2 首切片）
 

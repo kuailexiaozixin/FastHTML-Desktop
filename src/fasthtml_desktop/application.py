@@ -279,6 +279,34 @@ class Application:
         self.bridge.register_api(api)
         return self
 
+    def bind_reactive_provider(self, name: str, *, window: str | None = None) -> Any:
+        """Wire reactive provider *name*'s updates to this app's bridge (0.2.122).
+
+        After binding, every non-empty ``update()`` on that provider emits the
+        fresh tree as bridge event ``sdui.<name>`` (payload = the tree dict),
+        optionally routed to one window *label* — the gpui ``cx.notify()``
+        redraw, expressed in this framework's ownerless-delivery terms: the
+        binding holds state, the app ships trees. Returns the provider.
+        Unknown names raise ``ValueError`` listing what is registered;
+        re-binding replaces the previous sink.
+        """
+        from .sdui import get_reactive_provider, list_reactive_providers
+
+        provider = get_reactive_provider(name)
+        if provider is None:
+            raise ValueError(
+                f"未注册的 reactive provider: {name!r}"
+                f"（已注册：{list_reactive_providers()}）")
+
+        def _emit(tree: dict[str, Any]) -> None:
+            if window:
+                self.bridge.emit(f"sdui.{name}", tree, window=window)
+            else:
+                self.bridge.emit(f"sdui.{name}", tree)
+
+        provider.set_on_change(_emit)
+        return provider
+
     def _create_instance_lock(self, settings: Any) -> Any:
         """Create the single-instance lock via the selected guard (0.2.74).
 

@@ -897,6 +897,18 @@ class ReactiveProvider:
         with self._lock:
             return dict(self._state)
 
+    def set_on_change(self, fn: Callable[[dict[str, Any]], None] | None) -> None:
+        """(Re)bind the change sink (0.2.122) — ``None`` unwires it.
+
+        This is the wiring seam ``Application.bind_reactive_provider`` uses;
+        a non-callable non-None value is refused (``ValueError``) so wiring
+        mistakes fail at bind time, not mid-update.
+        """
+        if fn is not None and not callable(fn):
+            raise ValueError(f"on_change 必须是可调用对象或 None，得到 {fn!r}")
+        with self._lock:
+            self._on_change = fn
+
     def tree(self) -> dict[str, Any]:
         """Render ``view(state)`` now, canonicalised via :func:`dump_tree`."""
         with self._lock:
