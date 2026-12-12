@@ -187,6 +187,23 @@ half-registered stub. Default is permissive for backward compatibility;
 tighten it whenever the window renders remote or third-party content.
 See [docs/BENCHMARK.md](docs/BENCHMARK.md) §2/G01.
 
+## Content Security Policy
+
+Every 2xx page carries a self-only CSP (`script-src 'self'`, `style-src
+'self' 'unsafe-inline'`, …). The bridge is served from `/__forge/bridge` so it
+works under that policy (0.2.134). FastHTML's own default CDN assets
+(htmx / fasthtml-js / surreal / css-scope, all on `cdn.jsdelivr.net`) are
+blocked unless you open a narrow, explicit opt-in:
+
+```toml
+[csp]
+allowFastHtmlCdn = true
+```
+
+This adds ONLY `https://cdn.jsdelivr.net` to the relevant directives — never
+a wildcard, never "any https". Everything else still needs an explicit
+per-window policy (see `docs/API-GUIDE.md`).
+
 ## Windows
 
 Every window has a **label** and is addressable as such:

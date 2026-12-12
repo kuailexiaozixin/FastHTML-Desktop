@@ -59,6 +59,9 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
     "paths": frozenset({"frontend", "resources", "assets"}),
+    # 0.2.135: the narrow CSP opt-in. allowFastHtmlCdn lifts the self-only
+    # policy ONLY for FastHTML's own jsdelivr defaults; default False.
+    "csp": frozenset({"allowFastHtmlCdn"}),
     # 0.2.44：声明式能力表（对标 Tauri 的 capability 文件）。enabled 是
     # 能力组名列表——核心组（system/window/storage/applicationUpdate，见
     # application.CORE_API_GROUPS）或插件命名空间（0.2.43）。缺表 = 全开
@@ -283,6 +286,20 @@ class PackagingSettings:
 
 
 @dataclass(frozen=True)
+class CspSettings:
+    """0.2.135: the narrow CSP opt-in, declared in ``[csp]``.
+
+    ``allow_fasthtml_cdn`` (``allowFastHtmlCdn``, default ``False``) lifts the
+    self-only policy just enough for FastHTML's OWN default CDN assets
+    (htmx / fasthtml-js / surreal / css-scope-inline, all on
+    ``cdn.jsdelivr.net``). Any other third-party origin still needs an
+    explicit ``extra_directives`` policy — this switch never broadens to a
+    wildcard.
+    """
+    allow_fasthtml_cdn: bool = False
+
+
+@dataclass(frozen=True)
 class Settings:
     config_path: Path
     project_root: Path
@@ -299,6 +316,7 @@ class Settings:
     paths: PathSettings
     capabilities: CapabilitySettings
     packaging: PackagingSettings
+    csp: CspSettings
 
     @classmethod
     def load(cls, path: Union[str, os.PathLike[str]] = "forge.toml") -> "Settings":
@@ -417,6 +435,18 @@ class Settings:
                         f"[packaging] appFactory 必须是字符串，得到 {_af!r}"
                     )
                 app_factory = _af.strip()
+
+        # 0.2.135: `[csp] allowFastHtmlCdn` — the narrow FastHTML CDN opt-in.
+        # Off by default; when on, the CSP adds ONLY the jsdelivr origin
+        # FastHTML's own defaults use (never a wildcard).
+        allow_fasthtml_cdn = False
+        if "csp" in raw:
+            csp_table = raw["csp"]
+            if not isinstance(csp_table, Mapping):
+                raise SettingsError("[csp] 必须是 TOML 表")
+            if "allowFastHtmlCdn" in csp_table:
+                allow_fasthtml_cdn = _boolean(
+                    csp_table["allowFastHtmlCdn"], "csp.allowFastHtmlCdn")
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -558,6 +588,7 @@ class Settings:
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
             packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner, instance_guard=instance_guard, app_factory=app_factory),
+            csp=CspSettings(allow_fasthtml_cdn=allow_fasthtml_cdn),
         )
 
     @property

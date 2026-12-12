@@ -3335,3 +3335,35 @@ inline script violates CSP、`window.forge` 从未存在（事件/RPC/SDUI 全�
 全量：`1719 passed, 2 skipped`（改动前）→ `1721 passed, 2 skipped`（改动后）。
 
 ## 0.2.133
+## 0.2.135 — CSP 窄许可：FastHTML CDN 显式 opt-in（0.2.134 遗留风险的收口）（2026-12-12）
+
+**浏览器前后验证（0.2.134 顺带发现）**：0.2.134 修好 bridge 之后，FastHTML
+默认注入的 4 个 CDN 脚本与 pico CSS 仍被 self-only CSP 拦下——若应用依赖
+HTMX/Surreal 行为，此前要么手改 CSP、要么静默丢失客户端行为。本轮把它变成
+**显式、窄、默认关**的配置项，而不是悄悄放宽安全策略。
+
+**改动**：
+- `settings.py`：新增 `[csp] allowFastHtmlCdn`（`CspSettings`，缺省 false，
+  bool 类型校验，未知键仍被 0.2.31 拒绝）；
+- `csp.py`：`FASTHTML_CDN_DIRECTIVES`——只加 `https://cdn.jsdelivr.net`
+  到 default/script/style/img/font/connect，绝不放宽到任意 https/通配；
+- `server.py`：`build_asgi_app` 挂载 CSP 时读该开关并透传 extra；
+- 文档：README 新增 CSP 小节、API-GUIDE 补一行。
+
+**浏览器对照（同一页面实例）**：
+| 项 | 缺省 false | `allowFastHtmlCdn = true` |
+|---|---|---|
+| CSP 头 | 无 jsdelivr | 仅相关指令追加 `https://cdn.jsdelivr.net`，无 `*` |
+| htmx/fasthtml/surreal/css-scope | status 0 + 5 条 CSP violation | 全部 200 |
+| pico.min.css | status 0 | 200 |
+| `/__forge/bridge` | 200 | 200（0.2.134 面不动） |
+| console | 5 条 CSP 错误 | 0 条 |
+
+**测试**（`tests/test_csp_fasthtml_cdn.py` 8 条判据，RED→GREEN，变异自证）：
+缺省严格、true 加载、bool 校验、未知键拒绝、指令只含 jsdelivr 且无通配；
+build_asgi 应用窄许可/默认不应用。变异自证：把 `extra_directives=extra`
+改回 `None` → 1 条中间件判据红；恢复后全量绿、无残留。
+
+全量：`1721 passed, 2 skipped`（0.2.134 后）→ `1729 passed, 2 skipped`。
+
+## 0.2.134

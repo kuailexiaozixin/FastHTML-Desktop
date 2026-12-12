@@ -63,6 +63,21 @@ _DEFAULT_DIRECTIVES = (
     "upgrade-insecure-requests",
 )
 
+#: The narrow CDN opt-in for FastHTML's OWN default external assets
+#: (htmx / fasthtml-js / surreal / css-scope-inline and pico.css, all served
+#: from jsdelivr by ``fast_app``). Off unless ``[csp] allowFastHtmlCdn`` is
+#: declared: the default posture stays self-only, and when opted in the ONLY
+#: origin added is this one — never a wildcard, never "any https".
+FASTHTML_CDN_ORIGIN = "https://cdn.jsdelivr.net"
+FASTHTML_CDN_DIRECTIVES = (
+    "default-src 'self' " + FASTHTML_CDN_ORIGIN,
+    "script-src 'self' " + FASTHTML_CDN_ORIGIN,
+    "style-src 'self' 'unsafe-inline' " + FASTHTML_CDN_ORIGIN,
+    "img-src 'self' data: " + FASTHTML_CDN_ORIGIN,
+    "font-src 'self' data: " + FASTHTML_CDN_ORIGIN,
+    "connect-src 'self' " + FASTHTML_CDN_ORIGIN,
+)
+
 
 def build_csp(
     origin: str,

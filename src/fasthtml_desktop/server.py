@@ -25,7 +25,7 @@ API_PREFIX = "/api"
 # emits. The policy and its ASGI middleware live in csp.py (god-object split
 # G05 keeps continuing — server.py stays a thin serving layer, not a place
 # that also builds security headers).
-from .csp import CSPMiddleware, build_csp
+from .csp import CSPMiddleware, FASTHTML_CDN_DIRECTIVES, build_csp
 
 
 _FORGE_MOUNT = "/__forge"
@@ -113,9 +113,15 @@ def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
     # a plain callable ASGI app would need a wrapper, but the framework only
     # ever builds Starlette-based apps here, so the identity is preserved.
     origin = f"http://127.0.0.1:{getattr(settings.development, 'port', 5173)}"
+    # 0.2.135: the narrow CSP opt-in lives in settings so `forge.toml` can
+    # declare it. Off by default — the self-only posture is unchanged; on,
+    # only FastHTML's own jsdelivr defaults are allowed.
+    extra = list(FASTHTML_CDN_DIRECTIVES) if getattr(
+        settings.csp, "allow_fasthtml_cdn", False) else None
     if hasattr(app, "add_middleware"):
         try:
-            app.add_middleware(CSPMiddleware, origin=origin)
+            app.add_middleware(CSPMiddleware, origin=origin,
+                               extra_directives=extra)
         except Exception:  # pragma: no cover - defensive: a middleware stack
             LOGGER.debug("CSP 中间件安装失败，页面将不带 CSP 头", exc_info=True)
     return app

@@ -116,6 +116,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.135（2026-12-12）— CSP 窄许可：FastHTML CDN 显式 opt-in
+
+**浏览器验证抓出**：0.2.134 修好 bridge 后，FastHTML 默认 CDN 资源仍被
+self-only CSP 拦下，此前无配置项可开。本轮做成显式、窄、默认关：
+
+**本轮改动**：`settings.py` 新增 `[csp] allowFastHtmlCdn`（默认 false）；
+`csp.py` 定义只含 `https://cdn.jsdelivr.net` 的指令集；`server.py` 挂载时
+透传；README/API-GUIDE 登记。
+
+**判据**：`tests/test_csp_fasthtml_cdn.py` 8 条。
+**差距变化**：`gap_open=0`；R2/深耕收口（CSP 与 FastHTML 默认栈对齐）。
+
 ### 0.2.134（2026-12-12）— CSP-safe bridge + 默认 spec 禁用 UPX
 
 **浏览器验证抓出**：默认 CSP `script-src 'self'` 拦下内联 bridge 脚本，

@@ -52,6 +52,10 @@
 由 `create_ui()` 以自源外链脚本 `/__forge/bridge` 提供（0.2.134，CSP
 `script-src 'self'` 下不再被拦）。
 
+`[csp] allowFastHtmlCdn = true`（0.2.135）只把 `https://cdn.jsdelivr.net`
+加进相关指令，用于放行 FastHTML 自身的默认 CDN 资源；缺省 `false`，
+self-only 姿态不变。
+
 `JavascriptAPI` 只暴露 `call()`——前端拿不到注册/发射等 Python 侧能力。
 
 ### 2.1 核心 API 能力门控（0.2.41，对标 Tauri Capability）
