@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.94（2026-12-12）— `window.setFullscreen`（深化：显式幂等）
+
+**对标发现（生态位深化）**：此前只有 `toggleFullscreen`（翻转）；
+「确保当前全屏」无从表达（连翻两次含义相反）。
+
+**本轮改动**：`setFullscreen {fullscreen}` 显式设置，幂等（状态已符合
+目标时 no-op）；非 bool 拒；label 与门控同兄弟命令。注册表 21 条
+（window 组 9 条）。
+
+**判据**：`tests/test_window_set_geometry.py` +9 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.93（2026-12-12）— `system.getAppInfo` 富化（深化）
 
 **对标发现（生态位深化）**：`getAppInfo` 此前只有身份三件套；窗口数、

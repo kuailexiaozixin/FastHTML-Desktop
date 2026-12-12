@@ -2,6 +2,26 @@
 
 # Changelog
 
+## 0.2.94 — `window.setFullscreen`（深化：显式幂等的全屏设置）（2026-12-12）
+
+**生态位深化**：window 组此前只有 `toggleFullscreen`（翻转）——「确保当前
+是全屏」「确保当前是窗口」这种确认式调用无从表达（连翻两次含义相反）。
+本轮加显式设置（Tauri window API 的 `setFullscreen(bool)`）：
+
+- `window.setFullscreen {fullscreen: bool, window?}` → bool；
+- **幂等**：状态已符合目标时是 no-op（不调 toggle）——「set true 两次」
+  保持全屏且只切一次（探针断言 toggles==1），这正是 toggle 做不到的；
+- 非 bool 拒绝（`yes`/1/0/None 参数化）；缺字段拒绝；label 寻址与门控
+  与兄弟命令一致；
+- 核心注册表 21 条（window 组 9 条），三处计数判据同步更新。
+
+**测试**（`tests/test_window_set_geometry.py` +9 条判据，RED→GREEN，变异自证）：
+真→进全屏；set-true 两次只切一次（幂等）；已是窗口 set-false 零切换；
+已全屏 set-false 退出；坏类型 参数化 4 拒且零切换；缺字段拒；
+label 寻址只动目标；未知 label 拒；门控随 window 组。
+
+全量：`1475 passed, 2 skipped`（0.2.93 基线）→ 加 9 条后 `1487 passed, 2 skipped`。
+
 ## 0.2.93 — `system.getAppInfo` 富化（深化：窗口计数/标签 + 插件清单）（2026-12-12）
 
 **生态位深化**：`getAppInfo` 此前只回身份三件套（name/version/frameworkVersion）——

@@ -1,7 +1,7 @@
 """0.2.46 — core API registry and lifecycle dispatch live in their own modules.
 
 Before 0.2.46, two more responsibilities sat inline in application.py:
-  * the 20-entry dict that IS the core API surface (what the framework exposes);
+  * the 21-entry dict that IS the core API surface (what the framework exposes);
   * the capability gate loop that filters it (0.2.41's group gate);
   * the no-raise lifecycle dispatch (0.2.30's lesson: a plugin bug must not
     reach pywebview's GUI event loop).
@@ -48,13 +48,13 @@ def settings(tmp_path, monkeypatch):
 
 # --- the registry is real data, not a copy --------------------------------
 
-def test_registry_has_all_20_entries(settings):
+def test_registry_has_all_21_entries(settings):
     app = Application(settings)
     reg = build_core_api_registry(
         system=app.system, storage=app.storage,
         application_updater=app.application_updater,
     )
-    assert len(reg) == 20, len(reg)
+    assert len(reg) == 21, len(reg)
     assert set(reg) == set(app.bridge.methods), \
         "the registry must be exactly the core surface the app registers"
 
@@ -64,7 +64,7 @@ def test_gate_none_passes_all(settings):
     reg = build_core_api_registry(
         system=app.system, storage=app.storage,
         application_updater=app.application_updater)
-    assert len(gate_names(reg, None)) == 20
+    assert len(gate_names(reg, None)) == 21
 
 
 def test_gate_empty_set_disables_all(settings):
@@ -180,8 +180,8 @@ def test_application_no_longer_owns_the_event_loop(settings):
 
 
 def test_registry_keys_match_core_groups(settings):
-    """The four 0.2.41 groups each own exactly 6/8/3/3 of the 20 entries
-    (window grew by setSize/setPosition in 0.2.91)."""
+    """The four 0.2.41 groups each own exactly 6/9/3/3 of the 21 entries
+    (window grew by setSize/setPosition in 0.2.91 and setFullscreen in 0.2.94)."""
     app = Application(settings)
     reg = build_core_api_registry(
         system=app.system, storage=app.storage,
@@ -189,4 +189,4 @@ def test_registry_keys_match_core_groups(settings):
     counts = {}
     for name in reg:
         counts[name.split(".", 1)[0]] = counts.get(name.split(".", 1)[0], 0) + 1
-    assert counts == {"system": 6, "window": 8, "storage": 3, "applicationUpdate": 3}, counts
+    assert counts == {"system": 6, "window": 9, "storage": 3, "applicationUpdate": 3}, counts

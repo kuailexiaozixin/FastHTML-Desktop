@@ -274,6 +274,24 @@ class SystemService:
         target.move(px, py)
         return {"persisted": self._persist_geometry(target, window)}
 
+    def set_window_fullscreen(self, fullscreen: Any = None, window: str = "") -> bool:
+        """Explicitly enter/leave fullscreen (0.2.94) — the idempotent twin of toggle.
+
+        ``fullscreen`` must be a bool. When the window is already in the
+        wanted state this is a NO-OP (no toggle call): set-true twice stays
+        fullscreen, which is exactly what ``toggle_fullscreen`` cannot
+        promise. Pywebview exposes only the toggle verb, so the state change
+        itself is one guarded toggle.
+        """
+        target = self._resolve_window(window)
+        if not isinstance(fullscreen, bool):
+            raise BridgeError(
+                "INVALID_PARAMS", f"fullscreen 必须是布尔值，得到 {fullscreen!r}")
+        if bool(getattr(target, "fullscreen", False)) == fullscreen:
+            return True
+        target.toggle_fullscreen()
+        return True
+
     def _require_window(self) -> Any:
         window = self._window()
         if window is None:

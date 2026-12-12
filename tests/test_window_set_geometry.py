@@ -36,8 +36,10 @@ class _FakeWindow:
         self.width, self.height = 800, 600
         self.x, self.y = 10, 20
         self.on_top = False
+        self.fullscreen = False
         self.resizes: list[tuple[int, int]] = []
         self.moves: list[tuple[int, int]] = []
+        self.toggles = 0
 
     def resize(self, w, h):
         self.resizes.append((w, h))
@@ -46,6 +48,10 @@ class _FakeWindow:
     def move(self, x, y):
         self.moves.append((x, y))
         self.x, self.y = x, y
+
+    def toggle_fullscreen(self):
+        self.toggles += 1
+        self.fullscreen = not self.fullscreen
 
 
 @pytest.fixture
@@ -173,13 +179,13 @@ def test_geometry_writers_granted_with_the_window_group(settings):
     assert _call(app, "window.setSize", {"width": 800, "height": 600})["ok"] is True
 
 
-def test_window_group_now_has_eight_commands(settings):
+def test_window_group_now_has_nine_commands(settings):
     register = Application(settings)
     window_methods = {m for m in register.bridge.methods if m.startswith("window.")}
     assert window_methods == {
         "window.getState", "window.minimize", "window.maximize", "window.restore",
         "window.toggleFullscreen", "window.close",
-        "window.setSize", "window.setPosition",
+        "window.setSize", "window.setPosition", "window.setFullscreen",
     }, window_methods
 
 
@@ -240,3 +246,67 @@ def test_storage_failure_reports_unpersisted_but_still_resizes(app, monkeypatch)
     res = _call(app, "window.setSize", {"width": 1024, "height": 768})
     assert res["ok"] and res["data"] == {"persisted": False}, res
     assert app.window.resizes == [(1024, 768)]
+
+
+# --- setFullscreen (0.2.94): explicit, idempotent -------------------------------------------
+
+def test_set_fullscreen_enters_on_true(app):
+    res = _call(app, "window.setFullscreen", {"fullscreen": True})
+    assert res["ok"] and res["data"] is True, res
+    assert app.window.fullscreen is True and app.window.toggles == 1
+
+
+def test_set_fullscreen_is_idempotent(app):
+    """set-true twice = ONE toggle (toggleFullscreen could never promise this)."""
+    _call(app, "window.setFullscreen", {"fullscreen": True})
+    res = _call(app, "window.setFullscreen", {"fullscreen": True})
+    assert res["ok"] and res["data"] is True, res
+    assert app.window.fullscreen is True and app.window.toggles == 1
+
+
+def test_set_fullscreen_false_when_already_windowed_is_noop(app):
+    res = _call(app, "window.setFullscreen", {"fullscreen": False})
+    assert res["ok"] and res["data"] is True, res
+    assert app.window.fullscreen is False and app.window.toggles == 0
+
+
+def test_set_fullscreen_false_exits_fullscreen(app):
+    _call(app, "window.setFullscreen", {"fullscreen": True})
+    assert _call(app, "window.setFullscreen", {"fullscreen": False})["ok"] is True
+    assert app.window.fullscreen is False and app.window.toggles == 2
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, 0, None])
+def test_set_fullscreen_bad_type_is_invalid_params(app, bad):
+    res = _call(app, "window.setFullscreen", {"fullscreen": bad})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (bad, res)
+    assert "fullscreen" in res["error"]["message"], res["error"]
+    assert app.window.toggles == 0
+
+
+def test_set_fullscreen_missing_field_is_invalid_params(app):
+    res = _call(app, "window.setFullscreen", {})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert app.window.toggles == 0
+
+
+def test_set_fullscreen_with_label_targets_that_window(app):
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setFullscreen",
+                {"fullscreen": True, "window": "aux"})
+    assert res["ok"], res
+    assert secondary.fullscreen is True and secondary.toggles == 1
+    assert app.window.toggles == 0
+
+
+def test_set_fullscreen_unknown_label_is_refused(app):
+    res = _call(app, "window.setFullscreen",
+                {"fullscreen": True, "window": "ghost"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
+def test_set_fullscreen_is_gated_with_the_window_group(settings):
+    app = Application(settings, core_api=["storage"])
+    res = app.bridge.call("window.setFullscreen", {"fullscreen": True})
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
