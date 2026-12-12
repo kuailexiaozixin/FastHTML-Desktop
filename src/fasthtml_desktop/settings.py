@@ -54,7 +54,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "development": frozenset({"port"}),
     "storage": frozenset({"filename"}),
     "application": frozenset({"singleInstance"}),
-    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey", "channel", "checkIntervalSeconds"}),
+    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey", "channel", "checkIntervalSeconds", "checkOnStartup"}),
     "compatibility": frozenset({"pythonApi", "javascriptApi", "dataSchema"}),
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
@@ -189,6 +189,9 @@ class ApplicationUpdateSettings:
     # applicationUpdate.check(). >0 runs ApplicationUpdater.check() on a
     # daemon thread at that cadence and emits applicationUpdate.available.
     check_interval_seconds: int = 0
+    # 0.2.96: when True (and scheduling is enabled), the first scheduled
+    # check runs immediately at thread start instead of after one interval.
+    check_on_startup: bool = False
 
 
 @dataclass(frozen=True)
@@ -453,6 +456,9 @@ class Settings:
         if check_interval_seconds < 0:
             raise SettingsError(
                 f"[applicationUpdate] checkIntervalSeconds 必须是非负整数，得到 {check_interval_seconds}")
+        # 0.2.96: `[applicationUpdate] checkOnStartup` — bool via _boolean.
+        check_on_startup = _boolean(
+            updates.get("checkOnStartup", False), "applicationUpdate.checkOnStartup")
         compatibility = _table(raw, "compatibility")
         framework = _table(raw, "framework")
         python = _table(raw, "python")
@@ -535,7 +541,9 @@ class Settings:
                 # 0.2.82: update channel (validated above at load time).
                 channel=update_channel,
                 # 0.2.87: scheduled-check interval (0 = disabled).
-                check_interval_seconds=check_interval_seconds),
+                check_interval_seconds=check_interval_seconds,
+                # 0.2.96: first check runs immediately at scheduler start.
+                check_on_startup=check_on_startup),
             compatibility=CompatibilitySettings(
                 python_api=_required_text(compatibility, "pythonApi", "[compatibility]"),
                 javascript_api=_required_text(compatibility, "javascriptApi", "[compatibility]"),

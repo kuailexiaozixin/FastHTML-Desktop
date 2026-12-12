@@ -96,15 +96,23 @@ class ApplicationUpdatePlugin(_CoreApiPlugin):
     0.2.88: failed polls (exception or ``code < 0``) back off exponentially
     (2x per failure, capped at 8x the base interval); any answered check
     resets the cadence to the base interval.
+
+    0.2.96: ``check_on_startup`` (constructor, else
+    ``[applicationUpdate] checkOnStartup``) runs the first poll immediately
+    instead of waiting one interval — the thread still does the work, so
+    Application construction never blocks on the network.
     """
 
     name = "applicationUpdate"
 
-    def __init__(self, check_interval_s: float | None = None) -> None:
+    def __init__(self, check_interval_s: float | None = None,
+                 check_on_startup: bool | None = None) -> None:
         self._check_interval_s = check_interval_s
+        self._check_on_startup = check_on_startup
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._interval_s: float = 0.0
+        self._startup_check = False
 
     def setup(self, app: Any) -> None:
         super().setup(app)
@@ -124,26 +132,42 @@ class ApplicationUpdatePlugin(_CoreApiPlugin):
                 interval = 0.0
         if interval > 0:
             self._interval_s = interval
+            # 0.2.96: startup check (constructor wins, else the setting).
+            if self._check_on_startup is not None:
+                self._startup_check = bool(self._check_on_startup)
+            else:
+                self._startup_check = bool(
+                    getattr(getattr(app.settings, "application_update", None),
+                            "check_on_startup", False))
             self._thread = threading.Thread(
                 target=self._schedule_loop, daemon=True,
                 name="fasthtml-update-checker")
             self._thread.start()
 
+    def _poll_once(self) -> tuple[bool, Any]:
+        """One check attempt; returns (failed, result). Never raises."""
+        try:
+            result = self._app.application_updater.check()
+        except Exception:
+            return True, None
+        failed = not (isinstance(result, Mapping)
+                      and isinstance(result.get("code"), int)
+                      and result.get("code", -1) >= 0)
+        return failed, result
+
     def _schedule_loop(self) -> None:
         # 0.2.88: exponential backoff on failure (exception OR code < 0 — the
         # updater reports transport/format failures as code -1 data), capped
         # at 8x the base interval; any answered check resets the cadence.
+        # 0.2.96: check_on_startup runs the first poll immediately (no wait).
         delay = self._interval_s
-        while not self._stop.wait(delay):
-            failed = True
-            result: Any = None
-            try:
-                result = self._app.application_updater.check()
-                failed = not (isinstance(result, Mapping)
-                              and isinstance(result.get("code"), int)
-                              and result.get("code", -1) >= 0)
-            except Exception:
-                failed = True
+        startup_pending = self._startup_check
+        while not self._stop.is_set():
+            if startup_pending:
+                startup_pending = False
+            elif self._stop.wait(delay):
+                break
+            failed, result = self._poll_once()
             delay = _next_delay(delay, failed, self._interval_s)
             if not failed and isinstance(result, Mapping) and result.get("code") == 0:
                 try:

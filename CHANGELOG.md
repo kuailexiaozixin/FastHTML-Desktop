@@ -2,6 +2,25 @@
 
 # Changelog
 
+## 0.2.96 — 启动即检查选项（深化：checkOnStartup 首轮立即执行）（2026-12-12）
+
+**生态位深化**：定时检查的首次轮询要等满一个间隔——间隔设为 3600 秒时，
+开机后一小时内永远不知道有新版。Tauri 的 updater 检查在启动时执行。
+本轮加显式开关，默认不变：
+
+- `[applicationUpdate] checkOnStartup`（新键，_KNOWN_TABLES 登记，bool 类型校验）；
+- 开启且已启用调度时，线程第一轮**不等待**直接轮询（仍在调度线程里，
+  Application 构造永不阻塞于网络）；
+- 构造参数 `check_on_startup` 覆盖设置（None 时读设置）；
+- 首轮失败照常走 0.2.88 退避不影响后续轮询。
+
+**测试**（`tests/test_update_scheduling.py` +8 条判据，RED→GREEN，变异自证）：
+settings 解析四态（值/默认关/坏类型拒/_KNOWN_TABLES）；
+启动首检在 3600s 间隔下立即 emit（不可能靠等间隔）；无首检时 0.3s 内零轮询；
+构造关覆盖设置开；首轮抛错后调度存活并在下轮发出。
+
+全量：`1490 passed, 2 skipped`（0.2.95 基线）→ 加 8 条后 `1498 passed, 2 skipped`。
+
 ## 0.2.95 — 更新进度事件端到端验证 + 载荷富化（深化）（2026-12-12）
 
 **验证深化**：下载进度经桥 emit 的链路（0.2.40 节流 + Application 构造接线）
