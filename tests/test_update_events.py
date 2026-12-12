@@ -1,16 +1,16 @@
-"""0.2.110 — update lifecycle events: progress and cancel flow as events.
+"""0.2.110/0.2.111 — update lifecycle events: the full progress/cancel/complete stream.
 
 Before 0.2.110 the updater's progress callback existed but cancel was
 invisible: applicationUpdate.cancel returned nothing and the JS side had no
-way to know a cancel actually took effect. This round wires the updater's
-lifecycle events (download.progress / download.cancelled) through a new
-on_event sink so a JS listener sees ONE coherent applicationUpdate.* stream.
+way to know a cancel actually took effect. 0.2.110 wired progress/cancelled
+through an on_event sink; 0.2.111 completes the stream with a download.completed
+terminal so a JS listener sees the whole lifecycle without polling.
 Cancel remains terminal (code -2, "取消更新"), and the .part partial is
 still KEPT for the next attempt's Range resume (0.2.103) — a cancel is a
 STOP, not a DELETE.
 
-Each test is a mutation check: revert the 0.2.110 on_event wiring and this
-file goes red.
+Each test is a mutation check: revert the on_event wiring and this file
+goes red.
 """
 from __future__ import annotations
 
@@ -113,9 +113,42 @@ def test_progress_emits_download_progress_events(tmp_path, monkeypatch):
 def test_progress_event_payload_keeps_numeric_fields(tmp_path, monkeypatch):
     updater, events, _ = _updater(tmp_path, monkeypatch=monkeypatch)
     updater.download()
-    payload = events[-1][1]
+    progress_payloads = [p for e, p in events if e == "download.progress"]
+    assert progress_payloads, events
+    payload = progress_payloads[-1]
     assert "downloaded" in payload and "total" in payload, payload
     assert payload["total"] == payload["downloaded"] == 4 * 64 * 1024, payload
+
+
+def test_success_emits_download_completed_with_the_path(tmp_path, monkeypatch):
+    """0.2.111: a landed download reports its third terminal — completed."""
+    updater, events, _ = _updater(tmp_path, monkeypatch=monkeypatch)
+    result = updater.download()
+    assert result["code"] == 0, result
+    completed = [p for e, p in events if e == "download.completed"]
+    assert completed, events
+    assert completed[0]["downloadPath"] == result["downloadPath"], completed
+    assert completed[0]["name"] == "app-windows.exe", completed
+
+
+def test_completed_is_the_last_terminal_of_the_stream(tmp_path, monkeypatch):
+    """progress events precede the completed terminal, and nothing follows it."""
+    updater, events, _ = _updater(tmp_path, monkeypatch=monkeypatch)
+    updater.download()
+    names = [e for e, _ in events]
+    assert names[-1] == "download.completed", names
+    assert "download.completed" in names, names
+    assert names.count("download.completed") == 1, names
+    assert names.index("download.progress") < names.index("download.completed"), names
+
+
+def test_cancelled_download_emits_no_completed(tmp_path, monkeypatch):
+    """A cancel must not also report completion (exactly one terminal)."""
+    updater, events, _ = _updater(tmp_path, cancel_at_chunk=3,
+                                  monkeypatch=monkeypatch)
+    result = updater.download()
+    assert result["code"] == -2, result
+    assert not any(e == "download.completed" for e, _ in events), events
 
 
 # --- cancel is reported and stops the download -------------------------------------------

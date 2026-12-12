@@ -2735,3 +2735,26 @@ cancel()"的路线，7 条判据全部真事件驱动。
 全量：`1556 passed, 2 skipped`（0.2.109 基线）→ 加 7 条后 `1563 passed, 2 skipped`。
 
 ## 0.2.109
+## 0.2.111 — 更新事件流补 `download.completed` 终态（深化）（2026-12-12）
+
+**生态位深化**：0.2.110 给了 progress/cancelled 两个事件，成功终态缺席——
+JS 侧拿到 `download` 返回就知道成功，但纯事件驱动（另起进程/服务化部署）的
+监听方凑不齐三态。本轮补最后一个终态：
+
+- `download.completed {downloadPath, name}` 在**完整性与 provenance
+  （若启用）双双通过后**发——失败路径不发（判据钉死取消不误发完成）；
+- 事件流自此三态齐：`download.progress`…`download.cancelled` /
+  `download.completed`，均走 0.2.110 的 on_event sink 与 0.2.30 的
+  emit-failure 纪律；
+- 循环入口的提前取消路径也补发 cancelled（标志被外部置位时）。
+
+**测试**（`tests/test_update_events.py` +4 条判据，11 条总数，RED→GREEN，变异自证）：
+成功发出 completed 载荷含 downloadPath/name；completed 为事件流最后一个
+终态且 progress 在其前；completed 只发一次；取消路径绝不误发 completed。
+
+（另修正一处 0.2.110 判据的断言口径：它取 events[-1] 当最后一条进度，
+现在末位是 completed，改为取最后一条 progress。）
+
+全量：`1563 passed, 2 skipped`（0.2.110 基线）→ 加 4 条后 `1566 passed, 2 skipped`。
+
+## 0.2.110

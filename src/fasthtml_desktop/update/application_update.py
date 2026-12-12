@@ -105,6 +105,14 @@ class ApplicationUpdater:
         next attempt resumes it, so cancel = stop, not delete."""
         self._emit_event("download.cancelled", {"reason": "user"})
 
+    def _emit_completed(self, payload: dict[str, Any]) -> None:
+        """A download that passed integrity (and provenance) has landed (0.2.111).
+
+        The third and last terminal of the event stream — with progress and
+        cancelled, a JS listener now sees the whole lifecycle without polling.
+        """
+        self._emit_event("download.completed", payload)
+
     def check(self) -> dict[str, Any]:
         if not self.settings.application_update.enabled:
             return {"code": 1, "msg": "应用更新已关闭"}
@@ -196,11 +204,16 @@ class ApplicationUpdater:
         # 立即跳出循环并原样返回。
         for _ in range(3):
             if self._cancelled.is_set():
+                # 0.2.110/0.2.111: cancel() already emitted when the user
+                # pressed it; this path covers a flag set by other means
+                # (e.g. a stale flag the public download() failed to clear).
+                self._emit_cancelled()
                 return {"code": -2, "msg": "取消更新"}
             result = self._download(
                 asset["browser_download_url"], path, _as_size(asset.get("size")), digest
             )
             if result["msg"] == "取消更新":
+                self._emit_cancelled()
                 return {"code": -2, "msg": "取消更新"}
             if result["msg"] != "连接超时":
                 if result["status"]:
@@ -209,6 +222,10 @@ class ApplicationUpdater:
                         if bad:
                             self._remove(path)
                             return {"code": -2, "msg": bad}
+                    # 0.2.111: the download (and its provenance, when
+                    # required) has LANDED — report the terminal success.
+                    self._emit_completed({"downloadPath": str(path),
+                                          "name": name})
                     return {"code": 0, "msg": "下载程序包成功", "downloadPath": str(path)}
                 return {"code": -2, "msg": "下载程序包失败: " + result["msg"]}
         return {"code": -2, "msg": "下载程序包失败: 连接超时"}

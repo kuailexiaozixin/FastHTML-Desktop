@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.111（2026-12-12）— 更新事件流补 `download.completed` 终态（深化）
+
+**对标发现（生态位深化）**：0.2.110 给了 progress/cancelled，成功终态缺席——
+事件驱动监听方凑不齐三态。
+
+**本轮改动**：完整性与 provenance 双过后发
+`download.completed {downloadPath, name}`（失败路径不发）；三态齐
+（progress/cancelled/completed）。
+
+**判据**：`tests/test_update_events.py` +4 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.110（2026-12-12）— 更新生命周期事件（深化：progress/cancel 统一事件流）
 
 **对标发现（生态位深化）**：进度回调存在但取消无信号——JS 无从确认取消
