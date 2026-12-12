@@ -3456,3 +3456,30 @@ CDN 的既有提示）。
 全量：`1739 → 1744 passed, 2 skipped`。
 
 ## 0.2.137
+## 0.2.139 — 打包前「隐藏导入体检」`pkg/preflight`（pyinstaller 铁律 #5）（2026-12-13）
+
+**生态位深化（按 pyinstaller 技能铁律）**：PyInstaller 只能看到静态 import；
+插件里的函数内懒加载（pynput/pystray/cryptography/fastmcp）在静态分析里不可见，
+却会在冻结后运行时才爆 `ModuleNotFoundError`（朴素入口冒烟还能假绿）。本轮
+新增一个**不导入被测模块**的打包预体检，把这些模块显式列进 hidden-import 清单。
+
+**改动**（`src/fasthtml_desktop/pkg/preflight.py`）：
+- `collect_hidden_imports(root, settings, extra_files=None)`：
+  - 内置运行时根（`fasthtml/fastapi/uvicorn/pywebview/pydantic/packaging`）；
+  - 业务模块原样列入（`api.api` 这样的 `a.b` 名，不误拆根）；
+  - AST 静态扫描 `import`/`from ... import`（不导入模块；坏文件只跳过）；
+  - 扫描框架自身源码树，捕获 pynput/pystray/cryptography/fastmcp 等懒导入；
+  - 结果去重 + 排序，保证字节级稳定；
+- `format_hidden_imports()` 给 spec 用；`summarize_missing_optional()` 给构建期警告用。
+
+**测试**（`tests/test_packaging_preflight.py` 5 条，RED→GREEN，变异自证）：
+运行时根与业务模块在位、extras 扫描命中、去重排序、结果稳定、
+**框架懒导入 extras 必入清单**。变异自证：禁用框架源码扫描 →
+`pynput/pystray/cryptography` 缺失判据转红；恢复后零残留。
+
+**浏览器前后验证**：本轮改打包预体检，UI 面不涉及；用同一应用实例前后各跑一次
+浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML CDN 的既有提示）。
+
+全量：`1744 → 1749 passed, 2 skipped`。
+
+## 0.2.138

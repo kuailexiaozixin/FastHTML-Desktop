@@ -116,6 +116,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.139（2026-12-13）— 打包前隐藏导入体检 `pkg/preflight`
+
+**按 pyinstaller 铁律 #5**：函数内懒加载（pynput/pystray/cryptography/fastmcp）
+静态分析不可见，冻结后才有 ModuleNotFoundError；朴素入口冒烟会假绿。本轮新增
+`collect_hidden_imports`：AST 静态扫描项目与框架源码，列出必声明 hidden imports，
+不导入被测模块。
+
+**判据**：`tests/test_packaging_preflight.py` 5 条。
+**差距变化**：`gap_open=0`；打包运行时诚实性加深。
+
 ### 0.2.138（2026-12-13）— `process` 进程组/进程树杀死
 
 **缺陷修复**：旧实现只杀直接子进程，子进程再拉起的孙进程会在应用退出后存活。
