@@ -2641,3 +2641,21 @@ TOML 里的 `applicationUpdate.releaseUrl` 若填成相对路径/`file://`/`ftp:
 全量：`329 passed, 2 skipped`（0.2.0 基线）→ 加 2 条后 `331 passed, 2 skipped`。
 
 ## 0.2.0 安全加固（open_path 路径穿越/shell 注入 + macOS bundle id 命名空间）
+## 0.2.107 — `window.getState` 补 `maximized`（深化：恢复护栏的读面对偶）（2026-12-12）
+
+**生态位深化**：窗口几何持久化自 0.2.42 起就存 `maximized` 标志、恢复时也
+会重建它——但 `getState` 的读面从未暴露它：JS 侧想知道「窗口当前是否最大化」
+只能自己调 restore 试探。本轮补上（纯加法）：
+
+- `window.getState` 新增 `maximized` 键（bool）；窗口句柄缺该属性时默认
+  False（不报错，与 fullscreen/monitor 的保守语义一致）；
+- 读面与恢复护栏从此对称：写（persist）/读（getState）/恢复（restore）
+  三面都看得见同一个标志。
+
+**测试**（`tests/test_window_set_geometry.py` +2 条判据 + labels 精确断言更新，
+RED→GREEN，变异自证）：maximized 双态反映、缺属性句柄默认 False 不炸、
+labels 的整字典断言同步加键。
+
+全量：`1546 passed, 2 skipped`（0.2.106 基线）→ 加 2 条后 `1548 passed, 2 skipped`。
+
+## 0.2.106

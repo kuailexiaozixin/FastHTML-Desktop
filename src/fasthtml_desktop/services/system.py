@@ -242,6 +242,10 @@ class SystemService:
                 # monitor is None when screens are unavailable — the state
                 # read itself never fails for want of a screen list).
                 "fullscreen": bool(getattr(target, "fullscreen", False)),
+                # 0.2.107: maximized — the read-face dual of the persisted
+                # maximized flag window_state.restore has honoured since
+                # 0.2.42 (it stored it on save but never exposed it live).
+                "maximized": bool(getattr(target, "maximized", False)),
                 "monitor": self._hosting_monitor_index(target)}
 
     @staticmethod

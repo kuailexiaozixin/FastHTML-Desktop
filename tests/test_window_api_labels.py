@@ -129,7 +129,7 @@ def test_get_window_state_by_label(service, monkeypatch):
     svc, _main, second = service
     state = svc.get_window_state(window="second")
     assert state == {"x": 10, "y": 20, "width": 800, "height": 600, "onTop": False,
-                     "fullscreen": False, "monitor": 0}
+                     "fullscreen": False, "maximized": False, "monitor": 0}
 
 
 def test_primary_is_addressable_by_its_label(service):

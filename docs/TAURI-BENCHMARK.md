@@ -88,6 +88,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.107（2026-12-12）— `window.getState` 补 `maximized`（深化）
+
+**对标发现（生态位深化）**：几何持久化自 0.2.42 存/恢复 maximized 标志，
+但读面 getState 从未暴露它。
+
+**本轮改动**：getState 加 `maximized` 键（缺属性默认 False，不炸）。
+写（persist）/读（getState）/恢复（restore）三面从此对称。
+
+**判据**：`tests/test_window_set_geometry.py` +2 条（labels 精确断言同步）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.106（2026-12-12）— `window.getState` 富化（深化）
 
 **对标发现（生态位深化）**：写面已齐（setSize/setMonitor/setFullscreen），

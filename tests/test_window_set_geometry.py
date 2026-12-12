@@ -622,6 +622,21 @@ def test_get_state_reports_fullscreen(app):
     assert _call(app, "window.getState")["data"]["fullscreen"] is True
 
 
+def test_get_state_reports_maximized(app):
+    """The persisted maximized flag (window_state since 0.2.42) is now observable."""
+    assert _call(app, "window.getState")["data"]["maximized"] is False
+    app.window.maximized = True
+    assert _call(app, "window.getState")["data"]["maximized"] is True
+
+
+def test_get_state_maximized_default_is_false_without_attribute(app, monkeypatch):
+    """A window handle lacking the maximized attribute reports False, not an error.
+    (The fixture's _FakeWindow has no such attribute by default.)"""
+    assert not hasattr(app.window, "maximized")
+    state = _call(app, "window.getState")["data"]
+    assert state["maximized"] is False, state
+
+
 def test_get_state_reports_the_hosting_monitor_index(app, monkeypatch):
     _install_fake_webview(monkeypatch, [
         _screen(0, 0, 1920, 1080),
