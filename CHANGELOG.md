@@ -2,6 +2,34 @@
 
 # Changelog
 
+## 0.2.58 — 第二个官方插件 `ClipboardPlugin`（生态深化：剪贴板能力，零新依赖）（2026-12-11）
+
+**生态位差异对标**：Tauri 的 `clipboard-manager` 是**最常被用**的官方插件之一；
+本框架此前**没有剪贴板能力**，应用需要就得自己写一段 Python↔JS 的剪贴板往返
+——正是再次回到 Electron 模式的时刻。作为「纯 Python 生态」的第二个官方插件，
+选纯标准库（`tkinter`，pywebview 本来就需要它），**安装框架不会因此长大**。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/clipboard_plugin.py`）：
+- `clipboard.read` / `clipboard.write {text}` / `clipboard.clear` 三个命令；
+- **headless 安全**：无图形环境（CI/ssh，无 DISPLAY）时 tkinter 报错，插件
+  返回**可诊断的 `CLIPBOARD_UNAVAILABLE`** 而不是把异常砸回调用方（0.2.30
+  的 GUI 事件回调教训）；
+- **校验先行**：`text` 非字符串时给插件层的 `INVALID_PARAMS`（而不是被桥
+  吞成无信息量的 `INTERNAL_ERROR`——0.2.57 的教训已复制进此插件）；
+- **生命周期**：`closing` 销毁 Tk root（0.2.53 的事件集第二次被真实插件用上），
+  销毁失败也绝不抛进关闭路径；非 closing 事件不掉 root；
+- **门控**：`core_api=[]` 隐藏、`core_api=["clipboard"]` 只放行它、
+  per-window 收窄（0.2.52）也能挡住它。
+
+**测试**（`tests/test_clipboard_plugin.py` 19 条判据，RED→GREEN，变异自证）：
+read/write/clear 往返、write 是 clear+append 两次调用、非字符串/空 text 各拒、
+无图形环境给可诊断错误、closing 销毁 root 且失败也吞、非 closing 保留、
+门控三态、三命令注册。
+**测试纪律**：全部用**假剪贴板**（`_FakeClipboard`），**绝不触碰开发者真实
+剪贴板**——与 0.2.56 `calc.exe` 探针同一个教训。
+
+全量：`880 passed, 2 skipped`（0.2.57 基线）→ 加 19 条后 `899 passed, 2 skipped`。
+
 ## 0.2.57 — 首个官方插件 `SqlitePlugin`（生态位深化：把 0.2.43 的扩展点变成真实能力）（2026-12-11）
 
 **生态位差异对标**：Tauri 有一整套**官方插件**（sql/store/http/fs/dialog/

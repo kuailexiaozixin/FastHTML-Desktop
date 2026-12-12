@@ -88,6 +88,23 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.58（2026-12-11）— 生态深化：第二个官方插件（剪贴板能力）
+
+**对标发现（生态位）**：Tauri 的 `clipboard-manager` 是最常用的官方插件
+之一；本框架此前没有剪贴板能力，应用需要就得自己写 Python↔JS 往返——正是
+回到 Electron 模式的时刻。作为第二个官方插件，选**纯标准库**（tkinter）：
+安装框架不会因此长大。
+
+**本轮改动**：`plugins/clipboard_plugin.py` 的 `clipboard.read/write/clear`；
+headless 环境给可诊断 `CLIPBOARD_UNAVAILABLE`（不砸回调用方）；
+`text` 非字符串给插件层 `INVALID_PARAMS`（不被桥吞成 `INTERNAL_ERROR`——
+0.2.57 的教训复制进本插件）；`closing` 销毁 Tk root；门控三态同 0.2.41/0.2.52。
+
+**判据**：`tests/test_clipboard_plugin.py` 19 条。**测试纪律**：全部用
+`_FakeClipboard`，**绝不触碰开发者真实剪贴板**（0.2.56 `calc.exe` 教训的
+同型应用）。
+**差距变化**：`gap_open` 仍为 0（深化项），官方插件 1 → 2。
+
 ### 0.2.57（2026-12-11）— 生态位深化：首个官方插件（G01 的扩展点变成真实能力）
 
 **对标发现（生态位）**：Tauri 有官方插件矩阵；本框架 0.2.43 落地插件
