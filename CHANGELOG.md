@@ -3367,3 +3367,35 @@ build_asgi 应用窄许可/默认不应用。变异自证：把 `extra_directive
 全量：`1721 passed, 2 skipped`（0.2.134 后）→ `1729 passed, 2 skipped`。
 
 ## 0.2.134
+## 0.2.136 — 冻结应用 Windows toast 诚实化：先验 WinRT + 修正 AUMID（2026-12-13）
+
+**缺陷修复（pywebview/pyinstaller 打包栈审查）**：notify 的 Windows 路线在打包
+应用里可能拿到 PowerShell 但注册不出 toast——WinRT 需要 appUserModelID/开始
+菜单快捷方式；旧实现把通知**标题**当作 `CreateToastNotifier` 的 AUMID（那
+不是应用身份），且只看 `_run_command` 是否抛错，成功退出也不代表用户真的
+看到。这与全项目「绝不静默吞」的纪律相悖。
+
+**改动**（`src/fasthtml_desktop/plugins/notification_plugin.py`）：
+- 新增 `_is_frozen()`（`sys.frozen`/`_MEIPASS`）与 `_probe_windows_toast()`
+  （只检查 WinRT toast 运行时可达性，不弹 toast；超时/缺失/非零 = false）；
+- 冻结 Windows 路径：先验失败 → `NOTIFY_WINDOWS_FROZEN_UNVERIFIED`
+  （含 appUserModelID 说明，且不启动 PowerShell）；发送失败 →
+  `NOTIFY_FAILED` 附「检查 appUserModelID/开始菜单快捷方式」诊断；
+  **只有真正发送成功才返回 `sent: true`**；
+- `_render_command(..., aumid=...)`：Windows 用 `settings.app_id`（退回应用
+  名/框架稳定 ID）作为 AUMID，不再用标题；
+- 非冻结开发路径逐字节保持历史契约。
+
+**测试**（`tests/test_notify_windows_frozen.py` 8 条 + `test_notification_plugin.py`
+全绿，RED→GREEN，变异自证）：冻结失败不假报、失败码点名 appUserModelID、
+未验证零子进程、probe 超时 false、AUMID 不用标题与身份优先级；
+变异自证：把 frozen 失败的诊断包装去掉 → 2 条判据转红；恢复后零残留。
+
+**浏览器前后验证**：本轮改服务端通知路径，用同一应用实例在改动前/后各跑一次
+浏览器流程——页面 DOM 快照逐节点一致，控制台输出一致（仅剩默认 self-only CSP
+拦 FastHTML CDN 的既有提示，见 0.2.135）；通知假报面由单元/变异自证覆盖，不
+依赖浏览器观察。
+
+全量：`1729 → 1737 passed, 2 skipped`。
+
+## 0.2.135

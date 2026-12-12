@@ -116,6 +116,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.136（2026-12-13）— 冻结应用 Windows toast 诚实化（先验 WinRT + 修正 AUMID）
+
+**缺陷修复**：notify Windows 路线在打包应用里可能 PowerShell 可用但注册不出
+toast；旧实现把标题当 AUMID、且只看子进程是否抛错。本轮按「绝不静默吞」收口：
+冻结先验 WinRT，未验证拒绝（零子进程），发送失败命名 appUserModelID 不返
+`sent:true`；`notify` 开发路径不变。
+
+**判据**：`tests/test_notify_windows_frozen.py` 8 条 + 通知套件全绿。
+**差距变化**：`gap_open=0`；打包运行时诚实性加深。
+
 ### 0.2.135（2026-12-12）— CSP 窄许可：FastHTML CDN 显式 opt-in
 
 **浏览器验证抓出**：0.2.134 修好 bridge 后，FastHTML 默认 CDN 资源仍被

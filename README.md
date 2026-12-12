@@ -150,6 +150,11 @@ Twelve first-party plugins ship with the framework (all behind the same gate):
 | `dialog` | File/save/directory dialogs | — |
 | `process` | Allowlisted subprocesses: run, spawn with streaming stdout/stderr/exit events and writable stdin | — |
 
+The Windows toast route is **frozen-app honest** (0.2.136): inside a packaged
+build it probes the WinRT toast runtime and hands `CreateToastNotifier` the
+app's AppUserModelID (never the notification title). A frozen failure raises
+a diagnostic that names `appUserModelID` instead of reporting `{"sent": true}`.
+
 ### Pluggable seams everywhere
 
 Beyond RPC plugins, every framework-internal choice is a registry you can

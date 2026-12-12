@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import sys
 from typing import Any, Mapping
 
 from ..bridge import BridgeError
@@ -32,6 +33,41 @@ LOGGER = logging.getLogger(__name__)
 
 #: How long a failed subprocess may take before we give up on it.
 _SUBPROCESS_TIMEOUT_S = 15
+
+#: Fallback AppUserModelID when the app object does not expose settings.
+#: The AUMID is an application identity, never the notification title.
+_FROZEN_AUMID_FALLBACK = "fasthtml_desktop.app"
+
+
+def _is_frozen() -> bool:
+    """Whether this process is a PyInstaller/py2app-style frozen build.
+
+    ``sys.frozen`` is set by both PyInstaller (≥3) and py2app; ``_MEIPASS``
+    is PyInstaller's marker. Onefile and onedir share the runtime constraint.
+    """
+    return bool(getattr(sys, "frozen", False)) or hasattr(sys, "_MEIPASS")
+
+
+def _probe_windows_toast() -> bool:
+    """Whether the WinRT toast runtime type is reachable (no toast is shown).
+
+    Any failure (timeout, missing powershell, non-zero exit) is ``False`` —
+    a probe must answer, never raise. It cannot prove an AppUserModelID is
+    registered, so the frozen path still treats a non-zero send as failure.
+    """
+    script = (
+        "try { "
+        "[Windows.UI.Notifications.ToastNotificationManager, "
+        "Windows.UI.Notifications, ContentType = WindowsRuntime] | "
+        "Out-Null; 'TOAST_OK' } catch { 'TOAST_NO' }"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, timeout=_SUBPROCESS_TIMEOUT_S, check=False)
+    except Exception:
+        return False
+    return result.returncode == 0 and b"TOAST_OK" in (result.stdout or b"")
 
 
 class NotificationPlugin(Plugin):
@@ -154,8 +190,38 @@ class NotificationPlugin(Plugin):
                 "图标仅 Linux notify-send 支持（见 notify.capability 的 icon 字段）",
             )
 
-        argv = _render_command(backend, title=title.strip(), body=body,
-                               actions=parsed_actions, icon=parsed_icon)
+        argv = None
+        if backend == "windows-toast" and _is_frozen():
+            # 0.2.136: A packaged Windows app can reach PowerShell yet register
+            # nothing: WinRT refuses without a valid AppUserModelID / Start
+            # Menu shortcut, while the subprocess failure previously read as
+            # ``NOTIFY_FAILED`` and a successful PowerShell exit could still
+            # raise nothing visible. "Sent" is reported only after the send
+            # actually succeeded — a frozen failure names the fix, not silence.
+            if not _probe_windows_toast():
+                raise BridgeError(
+                    "NOTIFY_WINDOWS_FROZEN_UNVERIFIED",
+                    "冻结应用中的 Windows 通知先验失败：WinRT 通知运行时不可达；"
+                    "打包产物需要 appUserModelID/开始菜单快捷方式（见 notify.capability "
+                    "的 Windows 后端）。",
+                )
+            argv = _render_command(
+                backend, title=title.strip(), body=body,
+                actions=parsed_actions, icon=parsed_icon, aumid=self._aumid())
+            try:
+                self._run_command(argv)
+            except BridgeError as exc:
+                raise BridgeError(
+                    "NOTIFY_FAILED",
+                    "冻结应用中的 Windows 通知发送失败：请检查 appUserModelID/"
+                    "开始菜单快捷方式是否存在且与目标 EXE 匹配。"
+                    f"（底层原因：{exc}）",
+                ) from exc
+            return {"sent": True, "backend": backend, "action": None}
+
+        argv = _render_command(
+            backend, title=title.strip(), body=body,
+            actions=parsed_actions, icon=parsed_icon, aumid=self._aumid())
         if argv is None:  # pragma: no cover - guarded by _backend above
             raise BridgeError("NOTIFY_BACKEND_MISSING", f"未知通知后端: {backend}")
         stdout = self._run_command(argv)
@@ -165,6 +231,25 @@ class NotificationPlugin(Plugin):
             if token in {a["id"] for a in parsed_actions}:
                 chosen = token
         return {"sent": True, "backend": backend, "action": chosen}
+
+    def _probe_windows_toast(self) -> bool:
+        """Instance facade for :func:`_probe_windows_toast` (test seam)."""
+        return _probe_windows_toast()
+
+    def _aumid(self) -> str:
+        """The app's AppUserModelID for Windows toasts (0.2.136).
+
+        The previous script passed the notification title into
+        ``CreateToastNotifier`` — that is not an app identity, so a frozen
+        build could "register" a fresh notifier for a per-message string and
+        still show nothing. Prefer ``settings.app_id``, then the mounted app
+        object's own name, then a stable fallback.
+        """
+        app = self._app
+        settings = getattr(app, "settings", None)
+        identity = str(getattr(settings, "app_id", "") or getattr(app, "name", "")
+                       or "").strip()
+        return identity or _FROZEN_AUMID_FALLBACK
 
 
 def _find(executable: str) -> bool:
@@ -247,7 +332,7 @@ def _validate_actions(raw: Any) -> list[dict[str, str]]:
 
 def _render_command(backend: str, *, title: str, body: str,
                     actions: list[dict[str, str]] | None = None,
-                    icon: str = "") -> list[str] | None:
+                    icon: str = "", aumid: str = "") -> list[str] | None:
     """The argument vector that raises one notification on *backend*.
 
     0.2.114: with *actions* (Linux only — the only route that can report a
@@ -258,6 +343,10 @@ def _render_command(backend: str, *, title: str, body: str,
     0.2.117: with *icon* (Linux only), notify-send gains ``-i <icon>`` — a
     freedesktop icon THEME name or an image file path, passed as one argv
     element (no shell-template surface). Other backends refuse earlier.
+
+    0.2.136: *aumid* (Windows only) is the application identity handed to
+    ``CreateToastNotifier``. It defaults to the framework identity and is
+    never the notification title.
     """
     # 注入防御：标题/正文绝不直接进模板字符串——它们由单引号包裹并经
     # ApplenScript/PowerShell 各自的转义规则处理。Linux 的 notify-send 把整段
@@ -287,6 +376,7 @@ def _render_command(backend: str, *, title: str, body: str,
         # template registered by the system's AppUserModelId.
         title_ps = title.replace("'", "''")
         body_ps = body.replace("'", "''")
+        aumid_ps = (aumid or _FROZEN_AUMID_FALLBACK).replace("'", "''")
         script = (
             "$template = [Windows.UI.Notifications.ToastNotificationManager, "
             "Windows.UI.Notifications, ContentType = WindowsRuntime]::"
@@ -299,7 +389,7 @@ def _render_command(backend: str, *, title: str, body: str,
             "ContentType = WindowsRuntime]::new($template);"
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
             "ContentType = WindowsRuntime]::CreateToastNotifier('"
-            + title_ps + "').Show($toast)"
+            + aumid_ps + "').Show($toast)"
         )
         return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
     return None
