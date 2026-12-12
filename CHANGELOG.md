@@ -2,6 +2,34 @@
 
 # Changelog
 
+## 0.2.76 — 第九个官方插件 `FilesystemPlugin`（生态深化：真实文件能力，根限定）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `fs`（`tauri-plugin-fs`）让 JS 读写真实文件；
+此前本框架 JS 只有核心 `storage` 的 JSON 小 blob，没有真实文件能力。
+本轮补上，纯标准库，且**根限定**——与 `storage` 的边界划清：
+storage 是数据目录下的 JSON 小 blob，fs 是根限定内的真实文件。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/filesystem_plugin.py`）：
+- `fs.list/readText/readFile/writeText/writeFile/exists/mkdir/remove/stat/capability` 十命令；
+- **默认根 = app 数据目录**；显式 `FilesystemPlugin(roots=[...])` **替换**默认
+  （allowlist 立场，与 Tauri 一致）；
+- **限定先于一切 I/O**：每个路径先 resolve 再查根包含（`..` 穿越、根外绝对
+  路径在打开任何文件之前拒绝）；相对路径以第一个根为基；
+- **16 MiB 大小上限**（读写双向）；
+- 非空目录删除需 `recursive=true`；缺路径 `NOT_FOUND`、畸形输入
+  `INVALID_PARAMS` 点名字段；
+- 门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_filesystem_plugin.py` 26 条判据，RED→GREEN，变异自证）：
+文本/二进制往返（含中文与非 UTF-8 字节）、list/exists/stat/mkdir/remove 往返、
+默认根是数据目录、根内绝对路径放行、显式 roots **替换**默认（数据目录不可达）、
+**三种穿越形态（`../`、`a/../../`、`..\`）全拒且不触文件**、根外绝对路径拒、
+根外读取拒、缺路径 NOT_FOUND、坏 path（参数化 4）/坏 base64/非字符串 text 各拒、
+list 文件路径拒、**超限读写双拒**、门控三态、十命令注册。
+全部在 tmp 内验证——真实用户文件系统绝不触碰。
+
+全量：`1228 passed, 2 skipped`（0.2.75 基线）→ 加 26 条后 `1254 passed, 2 skipped`。
+
 ## 0.2.75 — 应用工厂插件化（"任意功能都插件化"的第十二站：最后一处普通函数缝）（2026-12-12）
 
 **顶层规则收尾**：`runtime.create_application` 此前是普通函数（sys.path 插入、

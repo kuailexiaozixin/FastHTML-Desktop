@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.76（2026-12-12）— 第九个官方插件：文件系统（根限定）
+
+**对标发现（生态位深化）**：Tauri 的 `fs` 让 JS 读写真实文件；此前本框架
+JS 只有核心 `storage` 的 JSON 小 blob。与 storage 的边界：storage 是数据
+目录下的 JSON 小 blob，fs 是根限定内的真实文件。
+
+**本轮改动**：`plugins/filesystem_plugin.py` 的 `fs.*` 十命令；默认根 =
+app 数据目录，显式 `roots=` **替换**默认（allowlist）；限定先于一切 I/O；
+16 MiB 上限；非空目录删需 recursive。
+
+**判据**：`tests/test_filesystem_plugin.py` 26 条。
+**差距变化**：`gap_open` 仍为 0（深化项），官方插件 8 → 9。
+
 ### 0.2.75（2026-12-12）— 应用工厂插件化（"任意功能都插件"第十二站，最后一处普通函数缝）
 
 **对标发现（顶层规则收尾）**：`runtime.create_application` 是最后一处普通
