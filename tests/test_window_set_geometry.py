@@ -179,14 +179,14 @@ def test_geometry_writers_granted_with_the_window_group(settings):
     assert _call(app, "window.setSize", {"width": 800, "height": 600})["ok"] is True
 
 
-def test_window_group_now_has_ten_commands(settings):
+def test_window_group_now_has_eleven_commands(settings):
     register = Application(settings)
     window_methods = {m for m in register.bridge.methods if m.startswith("window.")}
     assert window_methods == {
         "window.getState", "window.minimize", "window.maximize", "window.restore",
         "window.toggleFullscreen", "window.close",
         "window.setSize", "window.setPosition", "window.setFullscreen",
-        "window.getMonitor",
+        "window.getMonitor", "window.getAllMonitors",
     }, window_methods
 
 
@@ -413,4 +413,48 @@ def test_get_monitor_unknown_label_is_refused(app, monkeypatch):
 def test_get_monitor_is_gated_with_the_window_group(settings):
     app = Application(settings, core_api=["storage"])
     res = app.bridge.call("window.getMonitor")
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+# --- getAllMonitors (0.2.98): the full list ----------------------------------------------
+
+def test_get_all_monitors_returns_every_screen_in_order(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 2560, 1440, scale=1.25),
+        _screen(-1280, 0, 1280, 1024),
+    ])
+    res = _call(app, "window.getAllMonitors")
+    assert res["ok"], res
+    assert res["data"] == [
+        {"x": 0, "y": 0, "width": 1920, "height": 1080, "scaleFactor": 1.0},
+        {"x": 1920, "y": 0, "width": 2560, "height": 1440, "scaleFactor": 1.25},
+        {"x": -1280, "y": 0, "width": 1280, "height": 1024, "scaleFactor": 1.0},
+    ], res["data"]
+
+
+def test_get_all_monitors_matches_get_monitor_shape(app, monkeypatch):
+    """List entries and the single-screen read share ONE description shape."""
+    _install_fake_webview(monkeypatch, [_screen(100, 50, 1600, 900, scale=2.0)])
+    listed = _call(app, "window.getAllMonitors")["data"]
+    single = _call(app, "window.getMonitor")["data"]
+    assert listed == [single], (listed, single)
+
+
+def test_get_all_monitors_no_screens_is_unavailable(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [])
+    res = _call(app, "window.getAllMonitors")
+    assert res["ok"] is False and res["error"]["code"] == "MONITOR_UNAVAILABLE", res
+
+
+def test_get_all_monitors_without_pywebview_is_unavailable(app, monkeypatch):
+    import sys as _sys
+    monkeypatch.setitem(_sys.modules, "webview", None)
+    res = _call(app, "window.getAllMonitors")
+    assert res["ok"] is False and res["error"]["code"] == "MONITOR_UNAVAILABLE", res
+
+
+def test_get_all_monitors_is_gated_with_the_window_group(settings):
+    app = Application(settings, core_api=["storage"])
+    res = app.bridge.call("window.getAllMonitors")
     assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res

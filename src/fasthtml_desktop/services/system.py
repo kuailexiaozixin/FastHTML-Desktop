@@ -239,6 +239,39 @@ class SystemService:
         return {"x": int(target.x), "y": int(target.y), "width": int(target.width),
                 "height": int(target.height), "onTop": bool(target.on_top)}
 
+    def _screens(self) -> list[Any]:
+        """The platform's screen list, or MONITOR_UNAVAILABLE (0.2.97/0.2.98)."""
+        try:
+            import webview
+        except Exception as exc:
+            raise BridgeError(
+                "MONITOR_UNAVAILABLE", f"无法读取显示器信息（pywebview 不可用）: {exc}"
+            ) from exc
+        screens = list(getattr(webview, "screens", None) or [])
+        if not screens:
+            raise BridgeError("MONITOR_UNAVAILABLE", "当前环境没有可用显示器")
+        return screens
+
+    @staticmethod
+    def _describe_screen(screen: Any) -> dict[str, Any]:
+        """One screen as the wire shape (shared by getMonitor/getAllMonitors)."""
+        return {
+            "x": int(getattr(screen, "x", 0)),
+            "y": int(getattr(screen, "y", 0)),
+            "width": int(screen.width),
+            "height": int(screen.height),
+            "scaleFactor": float(getattr(screen, "scale", 1.0) or 1.0),
+        }
+
+    def get_all_monitors(self) -> list[dict[str, Any]]:
+        """Every available monitor, in platform order (0.2.98).
+
+        The list twin of :meth:`get_window_monitor`: same shape per entry,
+        whole list instead of the hosting one. Empty/unavailable raises
+        ``MONITOR_UNAVAILABLE`` exactly like the single-screen read.
+        """
+        return [self._describe_screen(screen) for screen in self._screens()]
+
     def get_window_monitor(self, window: str = "") -> dict[str, Any]:
         """The monitor hosting *window* (0.2.97): dims, origin, scale factor.
 
@@ -250,15 +283,7 @@ class SystemService:
         label (``INVALID_PARAMS`` via ``_resolve_window``).
         """
         target = self._resolve_window(window)
-        try:
-            import webview
-        except Exception as exc:
-            raise BridgeError(
-                "MONITOR_UNAVAILABLE", f"无法读取显示器信息（pywebview 不可用）: {exc}"
-            ) from exc
-        screens = list(getattr(webview, "screens", None) or [])
-        if not screens:
-            raise BridgeError("MONITOR_UNAVAILABLE", "当前环境没有可用显示器")
+        screens = self._screens()
         cx = int(target.x) + int(target.width) // 2
         cy = int(target.y) + int(target.height) // 2
 
@@ -280,11 +305,7 @@ class SystemService:
                 return dx * dx + dy * dy
 
             chosen = min(screens, key=_dist)
-        sx, sy, sw, sh = _rect(chosen)
-        return {
-            "x": sx, "y": sy, "width": sw, "height": sh,
-            "scaleFactor": float(getattr(chosen, "scale", 1.0) or 1.0),
-        }
+        return self._describe_screen(chosen)
 
     def minimize_window(self, window: str = "") -> bool:
         self._resolve_window(window).minimize(); return True

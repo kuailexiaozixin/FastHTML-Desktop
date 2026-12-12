@@ -2,6 +2,25 @@
 
 # Changelog
 
+## 0.2.98 — `window.getAllMonitors`（深化：完整屏幕清单，与 getMonitor 同形）（2026-12-12）
+
+**生态位深化**：`getMonitor` 回答「窗口在哪块屏」，但「本机一共几块屏、
+各是什么布局」无从查询——多屏工作区分配、跨屏拖拽都要这份清单。
+Tauri 的 window API 有 availableMonitors。本轮补上（注册表 22→23、window 组 10→11）：
+
+- `window.getAllMonitors {}` → `[{x, y, width, height, scaleFactor}]`，
+  按平台顺序；与 `getMonitor` **共用同一描述逻辑**
+  （`_describe_screen`，判据钉死 list 条目与单查结果同形）；
+- 共用 `_screens()` 取数：无屏或 pywebview 不可用同为
+  `MONITOR_UNAVAILABLE`，与单查一致；
+- 门控随 window 组。
+
+**测试**（`tests/test_window_set_geometry.py` +5 条判据，RED→GREEN，变异自证）：
+三屏清单顺序+字段逐一核对、清单条目与单查结果同形、无屏 unavailable、
+无 pywebview unavailable、门控随组。
+
+全量：`1507 passed, 2 skipped`（0.2.97 基线）→ 加 5 条后 `1512 passed, 2 skipped`。
+
 ## 0.2.97 — `window.getMonitor`（深化：窗口宿主显示器查询）（2026-12-12）
 
 **生态位深化**：此前没有任何面能告诉 JS「这个窗口在哪块屏幕上」——

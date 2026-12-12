@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.98（2026-12-12）— `window.getAllMonitors`（深化：完整屏幕清单）
+
+**对标发现（生态位深化）**：`getMonitor` 回答「窗口在哪块屏」，
+但机器总布局（几块屏、各位置）无从查询；Tauri 有 availableMonitors。
+
+**本轮改动**：`getAllMonitors` 全清单，与单查共用 `_describe_screen`
+同形；共用 `_screens()` 取数与 unavailable 语义。注册表 23 条
+（window 组 11 条）。
+
+**判据**：`tests/test_window_set_geometry.py` +5 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.97（2026-12-12）— `window.getMonitor`（深化：宿主显示器查询）
 
 **对标发现（生态位深化）**：此前没有面能告诉 JS 窗口在哪块屏幕上；

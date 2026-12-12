@@ -55,6 +55,8 @@ def build_core_api_registry(
         "window.setFullscreen": system.set_window_fullscreen,
         # 0.2.97: which monitor hosts a window (geometry read face).
         "window.getMonitor": system.get_window_monitor,
+        # 0.2.98: the full monitor list (getMonitor's list twin).
+        "window.getAllMonitors": system.get_all_monitors,
         "storage.get": storage.get,
         "storage.set": storage.set,
         "storage.delete": storage.delete,
