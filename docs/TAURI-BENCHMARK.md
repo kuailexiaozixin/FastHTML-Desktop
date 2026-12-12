@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.68（2026-12-12）— SDUI 原语集插件化（"任意功能都插件"第八站，注册表归一）
+
+**对标发现（生态位收尾）**：SDUI 的 40 个原语类此前没有注册表/发现面/扩展点，
+是最后一处并行注册形制。
+
+**本轮改动**：`sdui_primitives_plugin.py` 的插件协议（`SduiPrimitivePlugin` +
+`primitive_types()`），六个第一方家族插件对应 sdui.py 分区；
+`collect_primitive_types()` 单一收集点。类本身与 wire 名零改动。
+
+**判据**：`tests/test_sdui_primitive_plugins.py` 14 条。
+**差距变化**：`gap_open` 仍为 0（深化项），至此全部注册表（RPC/CLI/集成面/
+SDUI 提供者/MCP 工具/打包格式/spec 模板/SDUI 原语）统一走插件协议。
+
 ### 0.2.67（2026-12-12）— PyInstaller spec 模板插件化（"任意功能都插件"第七站）
 
 **对标发现（生态位收尾）**：`.spec` 文件此前是 `create_spec` 里的一整段

@@ -2,6 +2,31 @@
 
 # Changelog
 
+## 0.2.68 — SDUI 原语集插件化（"任意功能都插件化"的第八站：最后一处并行注册表归一）（2026-12-12）
+
+**顶层规则收尾**：SDUI 的 40 个原语类此前只是 `sdui.py` 里的类定义——没有
+注册表、没有发现面、没有扩展点。第三方 widget 可以写成类，但没有任何东西
+发现、校验或列出它。本轮把原语集变为插件（按文件自身分区：Layout 9 /
+Display 10 / Data 6 / Input 8 / Feedback 3 / Overlay 4 = 40），与此前六站
+（RPC 核心 / CLI / 桌面集成 / SDUI 提供者 / MCP 工具 / 打包格式）走同一注册表纪律。
+
+**改动**（新增 `src/fasthtml_desktop/sdui_primitives_plugin.py`）：
+- `SduiPrimitivePlugin(Plugin)` 基类（`primitive_types() -> {id: 类}`，id 为
+  类名 slug：`stack` / `zstack` / `datagrid` / `jsonview` …；wire 名仍由
+  每个类的 `_node_type()` 给出，Stack 的动态 column/row 保持不变）；
+- 六个第一方家族插件（类本身在 sdui.py 未动，插件只是组织其注册）；
+- `register_sdui_primitive_plugin()`（0.2.32 纪律：插件协议校验、映射须为
+  `_PrimitiveBase` 子类、**重名拒绝**、**蹲占内建原语 id 拒绝**）；
+- `collect_primitive_types()` 单一收集点（40 内建 + 注册的第三方）。
+
+**测试**（`tests/test_sdui_primitive_plugins.py` 14 条判据，RED→GREEN，变异自证）：
+六家族顺序与成员与 sdui.py 分区逐一核对（9/10/6/8/3/4）；收集集合恰好 40 且
+全是 `_PrimitiveBase` 子类；每个类都重写了 `_node_type`；静态原语 wire 名有意义；
+第三方原语可注册并被收集、总数 41；重名拒；蹲占内建 id 拒；非 `_PrimitiveBase`
+类拒；非映射拒；空 id 拒；坏插件名仍拒（插件协议）；自定义原语 `to_node()` 往返。
+
+全量：`1072 passed, 2 skipped`（0.2.67 基线）→ 加 14 条后 `1086 passed, 2 skipped`。
+
 ## 0.2.67 — PyInstaller spec 模板插件化（"任意功能都插件化"的第七站：打包 spec）（2026-12-12）
 
 **打包面插件化**：`.spec` 文件此前是 `create_spec` 里的一整段手写 f-string——
