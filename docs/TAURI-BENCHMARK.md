@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.59（2026-12-12）— 生态深化：第三个官方插件（原生通知）
+
+**对标发现（生态位）**：Tauri 的 `notification` 是与 sql/clipboard 并列的
+第三个高频官方能力；本框架此前无法从 Python 发起系统通知。
+
+**本轮改动**：`plugins/notification_plugin.py` 的 `notify.capability/send`；
+**按平台派发且对平台诚实**（Windows toast / Linux notify-send /
+macOS osascript），**工具链缺失 → `NOTIFY_BACKEND_MISSING` 绝不静默
+no-op**；**capability 探测与 send 派发共用同一 backend 决策**（本插件第一
+处设计纪律）；subprocess 失败/超时折叠为 `NOTIFY_FAILED` 不抛进调用方。
+
+**判据**：`tests/test_notification_plugin.py` 25 条。
+**差距变化**：`gap_open` 仍为 0（深化项），官方插件 2 → 3。
+
 ### 0.2.58（2026-12-11）— 生态深化：第二个官方插件（剪贴板能力）
 
 **对标发现（生态位）**：Tauri 的 `clipboard-manager` 是最常用的官方插件

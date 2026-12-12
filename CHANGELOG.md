@@ -2,6 +2,35 @@
 
 # Changelog
 
+## 0.2.59 — 第三个官方插件 `NotificationPlugin`（生态深化：原生通知，零新依赖）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `notification` 是与 sql/clipboard 并列的第三个
+高频官方能力；本框架此前**无法从 Python 发起系统通知**。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/notification_plugin.py`）：
+- `notify.capability` / `notify.send {title, body?}` 两个命令；
+- **按平台派发，且对平台诚实**：
+  - Windows → PowerShell `ToastNotification` 真 toast（无额外依赖）；
+  - Linux → `notify-send`（libnotify 在位时）；
+  - macOS → `osascript -e 'display notification …'`；
+  - **工具链缺失 → `NOTIFY_BACKEND_MISSING`，绝不静默 no-op**——「通知发出
+    去了却没让用户看到」是最差结果（应用以为自己通知过了）；
+  - **capability 探测与 send 派发共用同一个 backend 决策**，两者永不矛盾
+    （本插件第一处设计纪律，有判据锁住）；
+- **subprocess 失败折叠为 `NOTIFY_FAILED`**，绝不抛进调用方（0.2.30 教训）；
+  超时同样折叠；
+- 注入防御：macOS/PowerShell 各自转义引号，Linux 走整段 argv 无模板展开面；
+- `title` 非空校验（`INVALID_PARAMS` 插件层消息）；门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_notification_plugin.py` 25 条判据，RED→GREEN，
+变异自证（同调用内完成））：三平台 capability 上报、三平台 send 的真实 argv
+断言（notify-send 参数、osascript 转义、PowerShell `ToastText02` 与引号翻倍）、
+无 body 合法、无工具链给可诊断错误（且点名缺的是哪个）、非零退出/超时折叠、
+坏 title/坏 body 各拒、`body=None` 等同空、门控三态、两命令注册、
+三插件从包导出且命名空间钉死。
+
+全量：`899 passed, 2 skipped`（0.2.58 基线）→ 加 25 条后 `924 passed, 2 skipped`。
+
 ## 0.2.58 — 第二个官方插件 `ClipboardPlugin`（生态深化：剪贴板能力，零新依赖）（2026-12-11）
 
 **生态位差异对标**：Tauri 的 `clipboard-manager` 是**最常被用**的官方插件之一；
