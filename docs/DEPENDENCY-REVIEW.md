@@ -3,6 +3,9 @@
 复盘对象是 `pyproject.toml` 声明的依赖、本机实际安装版本、以及源码真实的
 `import` 使用。本次复盘发现并修复了 2 个真实缺陷。
 
+> 版本列为复盘时点本机实测值（快照）；**声明约束一列始终以
+> `pyproject.toml` 为准**。0.2.60+ 新增三个插件 extras（见下表 0.2.102 补登）。
+
 ## 1. 声明的依赖（pyproject.toml）
 
 ### 运行时核心依赖（`dependencies`，pip install 即装）
@@ -19,7 +22,10 @@
 |---|---|---|---|
 | ui | python-fasthtml>=0.12 | **0.15.2（已装）** | `ui/__init__.py` 的 `create_ui()`（FastHTML SSR）；import 名为 `fasthtml` |
 | mcp | fastmcp>=2.0 | 4.0.8 | `mcp/server.py` 的 FastMCP server + Tool.from_function |
-| all | 上述两者 + pyinstaller>=6.0 | pyinstaller 6.22.3 | `pkg/spec.py` 打包 |
+| signing | cryptography>=42.0 | 已装 | `plugins/signing_plugin.py` Ed25519（0.2.70） |
+| shortcuts | pynput>=1.7 | 已装 | `plugins/shortcut_plugin.py` 全局热键（0.2.60） |
+| tray | pystray>=0.19 | 已装 | `plugins/tray_plugin.py` 系统托盘（0.2.77） |
+| all | 上述全部 + pyinstaller>=6.0 | pyinstaller 6.22.3 | `pkg/spec.py` 打包 + 全部插件 extras |
 | dev | pytest>=8.0, httpx>=0.27 | pytest 9.1.1 / httpx 0.28.1 | 测试 |
 
 > **勘误（用户指正）**：初版复盘写 fasthtml "未安装" 是错误的——当时用

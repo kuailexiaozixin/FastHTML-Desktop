@@ -1,5 +1,11 @@
 # Architecture Review & Integration Test Report
 
+> **历史快照**（0.2.x 早期复盘）：文中行数/文件数/用例数均为当时实测值，
+> 保留其审查方法与当时结论的原始记录。现行架构以
+> [ARCHITECTURE-MAPPING.md](ARCHITECTURE-MAPPING.md) 与唯一活文档
+> [TAURI-BENCHMARK.md](TAURI-BENCHMARK.md) 为准（`Application` 此后经历
+> G05 五步拆分：server/lifecycle/runners/window_state/capabilities 等）。
+
 ## 1. 架构合理性审查（高内聚 / 低耦合 / 分层次 / 模块化）
 
 ### 审查方法（实证，不靠印象）

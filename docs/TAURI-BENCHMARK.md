@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.102（2026-12-12）— 活文档时效性审计（文档）
+
+**审计发现（文档）**：README 之外的四篇活文档自 0.2.41 起未跟进——
+API-GUIDE 缺 Plugin 与 emit 的 window 路由、window 组表停在 6 条；
+MAPPING 仍写 updater「not carried」；DEPENDENCY-REVIEW 缺三个插件 extras；
+INTEGRATION 报告数字为早期快照却未标注。
+
+**本轮改动**：逐篇对代码核查后修正全部坐实过时点（见 CHANGELOG）；
+INTEGRATION 加历史快照横幅保留原文；MAPPING 加演进附录。
+每项主张经 grep 复核后落字，变异自证判别有效。
+
+**差距变化**：`gap_open` 仍为 0（文档轮）。
+
 ### 0.2.101（2026-12-12）— README 全面刷新（文档）
 
 **对标发现（文档）**：README 上次在 0.2.41 更新，此后约六十个版本的功能面

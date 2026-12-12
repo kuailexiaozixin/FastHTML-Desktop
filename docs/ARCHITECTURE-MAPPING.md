@@ -74,7 +74,7 @@ allow-list → business `@api_method`. Framework updates never overwrite `api/`,
 | `commands/doctor.py` | `commands/doctor.py` | **Borrowed + adapted** |
 | `scaffold.py` + templates | `commands/new.py` + `templates/basic/` | Pattern (simplified copy-based scaffold) |
 | `ppx-js` | `ui/__init__.py` bridge bootstrap | Pattern (FastHTML-side call helper) |
-| `update/` self-updater | not carried (MVP) | Omitted by design |
+| `update/` self-updater | `update/application_update.py` + core plugin `applicationUpdate` | **Borrowed (AGPL) + extended** — carried after all: Ed25519 signing (0.2.54), channels & scheduling (0.2.82–0.2.96) |
 
 ---
 
@@ -122,8 +122,35 @@ self-updater; no localhost HTTP server (native WebView protocol).
 | `@tauri-apps/api` (JS API) | FastHTML bridge bootstrap `ui/__init__.py` — ppx-js logic (requestId/timeout/PpxError/events) | Pattern (JS logic borrowed from PPX ppx-js) |
 | Capability / permission allow-list | `settings.py` capability fields + `Bridge` allow-list + `mcp/roles.py` | Pattern (role layer borrowed from wesktop) |
 | Three-part plugins (Rust+glue+JS) | `@api_method` business module + Bridge + MCP tool wrapper | Pattern |
-| Bundler / self-updater | PyInstaller `pkg/spec.py` + `pkg/installer.py` (.exe/.dmg/.deb + verify) + `update/application_update.py` (check/download/SHA-256/cancel) | Borrowed (PPX), fully wired |
+| Bundler / self-updater | PyInstaller `pkg/spec.py` + `pkg/installer.py` (.exe/.dmg + configurable deb/appimage/rpm, verified) + `update/application_update.py` (check/download/SHA-256/cancel + channels/signing) | Borrowed (PPX), fully wired & extended |
 | Native protocol (no localhost server) | local FastAPI server on 127.0.0.1 (design trade-off for FastHTML SSR) | Deliberate difference |
+
+---
+
+## Post-mapping evolution (0.2.41+)
+
+The tables above record ORIGINS. Since the capability gate landed (0.2.41),
+the framework evolved well past the borrowed skeleton; the living record is
+[TAURI-BENCHMARK.md](TAURI-BENCHMARK.md). Headlines, each pinned by tests:
+
+- **Capability gate** (0.2.41) + declarative `[capabilities]` (0.2.44) +
+  per-window narrowing (0.2.52); `Bridge.emit(..., window=label)` (0.2.49).
+- **God-object split** (G05, 0.2.45+): `Application` became a thin
+  orchestrator — `plugin.py`, `core_api.py`, `lifecycle.py`, `runners.py`,
+  `window_state.py`, `windows.py`, `capabilities.py`, `csp.py`, `pkg/`.
+- **Everything is a plugin** (0.2.61+): the RPC core API itself became four
+  plugins, then twelve pluggable seams (CLI commands, desktop entries, SDUI
+  providers/primitives, MCP tools, installer formats, spec templates, build
+  backends, dev runners, instance guards, app factories) and twelve official
+  plugins (sql/clipboard/notify/shortcut/desktop/http/signing/icon/fs/tray/
+  dialog/process).
+- **Multi-window** (0.2.49+): label-addressed windows, per-label geometry
+  persistence (0.2.89), write-through on the geometry writers (0.2.92).
+- **Updater deepening**: Ed25519 provenance (0.2.54), channels (0.2.82),
+  scheduled checks + backoff + checkOnStartup (0.2.87–0.2.96), numeric
+  progress fields (0.2.95).
+- **Window surface completion** (0.2.91–0.2.100): setSize (host-clamped),
+  setPosition, setFullscreen, getMonitor / getAllMonitors / setMonitor.
 
 ---
 

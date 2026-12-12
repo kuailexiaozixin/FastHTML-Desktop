@@ -2,6 +2,31 @@
 
 # Changelog
 
+## 0.2.102 — 活文档时效性审计与修正（文档：四篇活文档逐项对代码）（2026-12-12）
+
+**文档审计**：README 刷新（0.2.101）后，其余四篇活文档自 0.2.41 起未跟进。
+逐篇通读并对代码（`__all__`、settings 键、pyproject extras、lifecycle 事件、
+注册表计数）核查，修正全部坐实的过时主张（无代码改动）：
+
+- **API-GUIDE**：§1 补 `Plugin`（`__all__` 现含）；`Bridge.emit` 签名补
+  `window=None` label 路由；window 组命令表补 0.2.91+ 六条
+  （setSize/setPosition/setFullscreen/getMonitor/getAllMonitors/setMonitor，
+  共 12 条）；补 `[capabilities]` 声明写法与 per-window 收窄两条契约。
+- **ARCHITECTURE-MAPPING**：「updater not carried (MVP)」已不实——改为
+  Borrowed + extended（签名/渠道/调度，逐版标注）；installer 行补
+  deb/appimage/rpm 可配；新增 Post-mapping evolution 附录
+  （门控/多窗口/插件化十二站点/更新器加深/窗口面补齐）。
+- **DEPENDENCY-REVIEW**：extras 表补 signing/shortcuts/tray 三条
+  （0.2.60–0.2.77 新增）与 all 的现行构成；加版本快照说明
+  （tomli 未声明一条经核仍准确，原样保留）。
+- **ARCHITECTURE-AND-INTEGRATION**：系早期复盘快照——加历史横幅并指向
+  现行活文档（MAPPING + BENCHMARK），原文数字保留为当时记录不改写。
+
+**核验**：修正点逐项 grep 复核（过时字符串清零、新主张在位）；
+变异自证：翻转 API-GUIDE 的 setMonitor 词条后 grep 判别有效、恢复复核一致。
+
+全量：`1532 passed, 2 skipped`（0.2.101 基线，文档轮无新增测试）。
+
 ## 0.2.101 — README 全面刷新（文档：与 0.2.41 后的六十余个版本对齐）（2026-12-12）
 
 **文档刷新**：README 上次更新于 0.2.41，此后约六十个版本的功能面从未进入

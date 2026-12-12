@@ -8,7 +8,7 @@
 顶层用 PEP 562 惰性导入；`import` 本身不加载 UI/MCP/webview 等重型模块。
 `__all__` 中每个名字都可解析，包含：
 
-- 应用：`Application`、`create_application`、`run_project`、`Settings`、`SettingsError`
+- 应用与插件：`Application`、`Plugin`、`create_application`、`run_project`、`Settings`、`SettingsError`
 - RPC：`Bridge`、`BridgeError`、`api_method`、`JavascriptAPI`
 - 基础设施：`InstanceLock`、`JsonStorage`、`SystemService`、`resource_path`、`app_data_path`
 - MCP：`build_mcp_server`、`ROLES`
@@ -46,7 +46,8 @@
 | `INVALID_RESULT` | 返回值不可 JSON 序列化 |
 | `INTERNAL_ERROR` | handler 抛异常（详情仅进 Python 日志） |
 
-`Bridge.emit(event, data)` 向 WebView 发事件；JSON 序列化会把 U+2028/U+2029
+`Bridge.emit(event, data, window=None)` 向 WebView 发事件；`window` 给 label 时
+只发该窗口，缺省广播到主窗口（0.2.49 多窗口）。JSON 序列化会把 U+2028/U+2029
 转义，避免破坏内联 JS。浏览器侧用注入的 `window.__forgeDispatch` 监听。
 
 `JavascriptAPI` 只暴露 `call()`——前端拿不到注册/发射等 Python 侧能力。
@@ -67,11 +68,15 @@ Tauri 2.0 的每个 IPC 命令都必须在 capability 文件里显式授予。�
 | 组 | 命令 |
 |---|---|
 | `system` | `getAppInfo`、`getOwner`、`openPath`、`openFileDialog`、`saveFileDialog`、`selectDirectory` |
-| `window` | `getState`、`minimize`、`maximize`、`restore`、`toggleFullscreen`、`close` |
+| `window` | `getState`、`minimize`、`maximize`、`restore`、`toggleFullscreen`、`close`、`setSize`、`setPosition`、`setFullscreen`、`getMonitor`、`getAllMonitors`、`setMonitor` |
 | `storage` | `get`、`set`、`delete` |
 | `applicationUpdate` | `check`、`download`、`cancel` |
 
 - 构造期校验：未知组名 → `ValueError`（fail fast，不会让拼写错误静默失效）。
+- 同声明可写进 `forge.toml` 的 `[capabilities] enabled = [...]`（缺表=
+全开，`enabled = []` = 全关，0.2.44）。
+- **per-window 收窄**（0.2.52）：窗口级能力表整体替换该窗口的全局集——
+只能收窄、不能放宽；`core_api` 全局声明不变。
 - 被门挡掉的方法走 `bridge.call` 返回 `METHOD_NOT_FOUND`，**不会留半截桩**。
 - **业务 `@api_method` 不受门控**——它是应用自己的契约，由应用的 `register_api` 决定。
 - 默认全开是刻意选择：向后兼容优先；需要收窄（渲染远端内容/第三方组件）时显式收紧。
