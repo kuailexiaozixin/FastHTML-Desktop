@@ -2,6 +2,35 @@
 
 # Changelog
 
+## 0.2.78 — 第十一个官方插件 `DialogPlugin`（文件对话框独立成面，与 `system` 划清边界）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `dialog`（`tauri-plugin-dialog`）是独立能力面；
+此前三个文件对话框只在核心 `system` 组里（`system.openFileDialog` 等），
+没有办法只授予对话框能力。本轮给对话框它自己的组，实现仍只有一份
+（`SystemService` 方法，插件只是委托，不重写）。
+
+**与 `system` 的边界（刻意画清）**：
+- `system` 保留 app-info / openPath / 窗口控制**及历史对话框别名**
+  （`system.openFileDialog` 等）——既有应用不受影响（0.2.61 字节兼容纪律）；
+- `dialog` 是可单独授予的面：`core_api=["dialog"]` 只开对话框、**不开**
+  `system` 其余部分（判据钉死）；两个面共用同一实现（判据钉死）。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/dialog_plugin.py`）：
+- `dialog.capability`（如实报告有无窗口宿主）/ `openFile` / `saveFile` /
+  `selectDirectory` 四命令，直接委托 `SystemService` 的三个方法
+  （签名保留，桥的参数绑定校验照旧有效）；
+- 未 setup 时 `commands()` 响亮报错（响亮优于静默空注册）。
+
+**测试**（`tests/test_dialog_plugin.py` 13 条判据，RED→GREEN，变异自证）：
+三命令透传断言（参数逐一核对）；两面共用同一实现（同 fake 被调两次）；
+`system.*` 历史别名仍在；capability 两态（无窗口 false / 有窗口 true）；
+**`core_api=["dialog"]` 只开 dialog 不开 system**（边界判据）；门控三态；
+四命令注册；包导出。
+过程教训：`commands()` 在构造期绑定方法，故测试夹具须在构造**前** patch
+类方法（构造后 patch 实例会双双错过）——已在夹具中注明。
+
+全量：`1274 passed, 2 skipped`（0.2.77 基线）→ 加 13 条后 `1287 passed, 2 skipped`。
+
 ## 0.2.77 — 第十个官方插件 `TrayPlugin`（生态深化：系统托盘，pystray 可选依赖）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `tray-icon` 是常驻类应用（同步代理、剪贴板管理器、
