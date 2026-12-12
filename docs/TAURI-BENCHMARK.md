@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.81（2026-12-12）— `process.spawn` 流式输出（深化）
+
+**对标发现（生态位深化）**：spawn 此前丢弃输出；Tauri 的 process 流式回报。
+
+**本轮改动**：`process.spawn` 子进程的 stdout/stderr 经桥实时 emit
+（`process.stdout/stderr` {id, line} + `process.exit`）；最近 200 行尾巴
+随 poll（退出时）返回；spawn 默认 PIPE。顺带修复数据目录不存在时
+Popen cwd 报 WinError 267 的真 bug。
+
+**判据**：`tests/test_process_streaming.py` 6 条（含真实子进程冒烟）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.80（2026-12-12）— `fs.watch` 文件监听（深化：轮询快照 diff）
 
 **对标发现（生态位深化）**：`fs.watch` 是 Tauri fs 插件的标准监听面，此前没有。

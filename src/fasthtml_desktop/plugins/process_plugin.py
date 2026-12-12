@@ -12,9 +12,14 @@ so this plugin follows Tauri's own model — an **explicit command allowlist**:
     process.run   {command, args?, cwd?, env?, timeoutS?}
         -> {"code", "stdout", "stderr"}
     process.spawn {command, args?, cwd?, env?}  -> {"id", "pid"}
-    process.poll  {id}                          -> {"running", "exitCode"}
+    process.poll  {id}                          -> {"running", "exitCode"[, "stdout","stderr"]}
     process.kill  {id}                          -> {"killed": bool}
     process.capability                        -> {"available", "commands"}
+
+Spawned children stream live (0.2.81): ``process.stdout`` / ``process.stderr``
+events carry ``{id, line}`` per line, ``process.exit`` carries
+``{id, exitCode}``; the last 200 lines per stream are kept as a tail that
+``poll`` returns once the child has exited.
 
 Safety properties (each pinned by a test):
 
@@ -39,6 +44,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -57,10 +63,10 @@ def _default_runner(argv, cwd, env, timeout_s):
 
 
 def _default_spawner(argv, cwd, env):
-    """Start *argv* detached (output discarded — use `run` when you need it)."""
+    """Start *argv* with piped streams (read live by the plugin's reader threads)."""
     return subprocess.Popen(
         argv, cwd=cwd, env=env,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 class ProcessPlugin(Plugin):
@@ -162,18 +168,23 @@ class ProcessPlugin(Plugin):
     def _validate_cwd(self, raw: Any) -> str:
         base = self._data_dir()
         if raw is None:
-            return str(base)
-        if not isinstance(raw, str) or not raw.strip():
-            raise BridgeError("INVALID_PARAMS", f"cwd 必须是非空字符串，得到 {raw!r}")
-        candidate = Path(raw.strip()).expanduser()
-        if not candidate.is_absolute():
-            candidate = base / candidate
-        resolved = candidate.resolve()
-        if not resolved.is_relative_to(base):
-            raise BridgeError(
-                "INVALID_PARAMS",
-                f"cwd 必须位于应用数据目录内：{raw!r}（解析为 {resolved}）",
-            )
+            resolved = base
+        else:
+            if not isinstance(raw, str) or not raw.strip():
+                raise BridgeError("INVALID_PARAMS", f"cwd 必须是非空字符串，得到 {raw!r}")
+            candidate = Path(raw.strip()).expanduser()
+            if not candidate.is_absolute():
+                candidate = base / candidate
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(base):
+                raise BridgeError(
+                    "INVALID_PARAMS",
+                    f"cwd 必须位于应用数据目录内：{raw!r}（解析为 {resolved}）",
+                )
+        # 0.2.81: the data dir may not exist yet on a fresh install; a
+        # nonexistent cwd makes Popen fail with an opaque OS error — create
+        # it (same mkdir-parents precedent as the fs plugin's writes).
+        resolved.mkdir(parents=True, exist_ok=True)
         return str(resolved)
 
     def _validate_timeout(self, raw: Any) -> float:
@@ -189,11 +200,11 @@ class ProcessPlugin(Plugin):
 
     def _kill_all(self) -> None:
         with self._lock:
-            children = list(self._children.values())
+            entries = list(self._children.values())
             self._children.clear()
-        for child in children:
+        for entry in entries:
             try:
-                child.kill()
+                entry["handle"].kill()
             except Exception:
                 pass
 
@@ -235,34 +246,94 @@ class ProcessPlugin(Plugin):
             handle = self._spawner([resolved, *argv_rest], cwd, env)
         except Exception as exc:
             raise BridgeError("PROCESS_FAILED", f"子进程启动失败：{exc}") from exc
+        entry: dict[str, Any] = {
+            "handle": handle,
+            "stdout": deque(maxlen=200),
+            "stderr": deque(maxlen=200),
+        }
         with self._lock:
             child_id = self._next_id
             self._next_id += 1
-            self._children[child_id] = handle
+            self._children[child_id] = entry
+        # 0.2.81: stream the child's output live (daemon threads; never raise
+        # into them). Handles without real streams (test doubles) simply get
+        # no threads — poll/kill behave exactly as before.
+        self._start_stream_threads(child_id, entry)
         return {"id": child_id, "pid": int(getattr(handle, "pid", 0) or 0)}
 
-    def _child(self, raw: Any) -> tuple[int, Any]:
+    def _start_stream_threads(self, child_id: int, entry: dict[str, Any]) -> None:
+        handle = entry["handle"]
+        for stream_name in ("stdout", "stderr"):
+            stream = getattr(handle, stream_name, None)
+            if stream is None:
+                continue
+            threading.Thread(
+                target=self._pump_lines, args=(child_id, entry, stream_name, stream),
+                daemon=True, name=f"fasthtml-proc-{child_id}-{stream_name}",
+            ).start()
+        if callable(getattr(handle, "wait", None)):
+            threading.Thread(
+                target=self._watch_exit, args=(child_id, entry),
+                daemon=True, name=f"fasthtml-proc-{child_id}-exit",
+            ).start()
+
+    def _pump_lines(self, child_id: int, entry: dict[str, Any],
+                    stream_name: str, stream: Any) -> None:
+        tail: deque = entry[stream_name]
+        event = f"process.{stream_name}"
+        try:
+            for raw in iter(stream.readline, b""):
+                text = raw.decode("utf-8", "replace").rstrip("\r\n") \
+                    if isinstance(raw, (bytes, bytearray)) else str(raw).rstrip("\r\n")
+                tail.append(text)
+                self._fire(event, {"id": child_id, "line": text})
+        except Exception:
+            pass    # a broken pipe/stream must never kill the reader silently-wrong
+
+    def _watch_exit(self, child_id: int, entry: dict[str, Any]) -> None:
+        try:
+            code = entry["handle"].wait()
+        except Exception:
+            return
+        self._fire("process.exit", {"id": child_id, "exitCode": int(code)})
+
+    def _fire(self, event: str, data: dict[str, Any]) -> None:
+        """Emit from a reader thread. Never raises (0.2.30's discipline)."""
+        try:
+            if self._app is not None:
+                self._app.bridge.emit(event, data)
+        except Exception:
+            pass
+
+    def _child(self, raw: Any) -> tuple[int, dict[str, Any]]:
         if isinstance(raw, bool) or not isinstance(raw, int):
             raise BridgeError("INVALID_PARAMS", f"id 必须是整数，得到 {raw!r}")
         with self._lock:
-            handle = self._children.get(raw)
-        if handle is None:
+            entry = self._children.get(raw)
+        if entry is None:
             raise BridgeError("NOT_FOUND", f"子进程不存在：{raw}（可能已结束并被回收，或从未启动）")
-        return raw, handle
+        return raw, entry
 
     def _poll(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        child_id, handle = self._child(kwargs.get("id", args[0] if args else None))
-        code = handle.poll()
+        child_id, entry = self._child(kwargs.get("id", args[0] if args else None))
+        code = entry["handle"].poll()
         if code is None:
             return {"running": True, "exitCode": None}
         with self._lock:
             self._children.pop(child_id, None)   # reap finished children
-        return {"running": False, "exitCode": int(code)}
+        result: dict[str, Any] = {"running": False, "exitCode": int(code)}
+        # 0.2.81: the captured tail rides along when the child produced output
+        # (omitted when empty, so poll's shape stays minimal for quiet children).
+        if entry["stdout"]:
+            result["stdout"] = "\n".join(entry["stdout"])
+        if entry["stderr"]:
+            result["stderr"] = "\n".join(entry["stderr"])
+        return result
 
     def _kill(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        child_id, handle = self._child(kwargs.get("id", args[0] if args else None))
+        child_id, entry = self._child(kwargs.get("id", args[0] if args else None))
         try:
-            handle.kill()
+            entry["handle"].kill()
             killed = True
         except Exception:
             killed = False

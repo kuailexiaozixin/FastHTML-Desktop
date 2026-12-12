@@ -2,6 +2,31 @@
 
 # Changelog
 
+## 0.2.81 — `process.spawn` 流式输出（深化：实时 stdout/stderr/exit 事件）（2026-12-12）
+
+**生态位深化**：`spawn` 此前丢弃输出（DEVNULL），JS 拿不到子进程的任何
+实时输出。Tauri 的 process 插件流式回报输出。本轮补上：每行输出经桥
+emit `process.stdout`/`process.stderr` `{id, line}`，退出 emit
+`process.exit` `{id, exitCode}`；每流保留最近 200 行尾巴，`poll` 在子进程
+退出时一并返回（无输出的子进程 poll 形状不变）。
+
+**改动**（`plugins/process_plugin.py` 扩展）：
+- 默认 spawner 改 PIPE（此前 DEVNULL）；spawn 后为每条流起 daemon 读取线程
+  （文本行解码、逐行 emit、同步入 deque 尾巴）+ 退出监视线程；
+- emit 永不抛进读取线程（0.2.30 纪律）；坏流不杀子进程；
+- **顺带修复真实 bug**：`_validate_cwd` 返回的数据目录在全新安装时不存在，
+  `Popen(cwd=不存在)` 在 Windows 报 WinError 267——校验时 `mkdir(parents=True)`
+  确保存在（与 fs 写入的建目录先例一致）。这条是被真子进程冒烟测试抓出来的；
+- 假句柄（无真实流）不启线程，`poll/kill` 行为与 0.2.79 逐字一致。
+
+**测试**（`tests/test_process_streaming.py` 6 条判据，RED→GREEN，变异自证）：
+假流端到端（stdout 三行含无换行末行、stderr 两行、exit 事件、poll 回收带尾巴；
+有界等待）；安静子进程 poll 无尾巴字段；坏流不拖死 spawn/poll；运行中子进程
+poll 无尾巴；`closing` 杀流式子进程；**真实 `python -c` 子进程冒烟**
+（打印行经流到达、exit 事件、poll 尾巴包含该行）。
+
+全量：`1333 passed, 2 skipped`（0.2.80 基线）→ 加 6 条后 `1339 passed, 2 skipped`。
+
 ## 0.2.80 — `fs.watch` 文件监听（深化：轮询快照 diff，补齐 fs 插件的监听面）（2026-12-12）
 
 **生态位深化**：`fs.watch` 是 Tauri fs 插件的标准监听面，此前没有。
