@@ -2,6 +2,30 @@
 
 # Changelog
 
+## 0.2.74 — 单实例守卫插件化（"任意功能都插件化"的第十一站：实例锁）（2026-12-12）
+
+**顶层规则延续**：单实例锁此前在 `Application.__init__` 里硬构造
+（`InstanceLock(settings.app_data_dir / ".instance.lock")`）。需要不同
+单实例策略的项目（命名 mutex、socket 锁、测试/CI 里禁用）只能绕开框架。
+本轮变为守卫插件，`FileLockGuard` 逐字复刻旧锁。
+
+**改动**：
+- 新增 `instance_guard_plugin.py`（`InstanceGuardPlugin.create_lock(path)` +
+  `FileLockGuard` + 注册表，同 0.2.72 纪律：名字、create_lock 可调用、
+  重名拒、蹲占 `default` 拒、未知名字点名可用列表）；
+- `application.py`：构造锁改为经守卫解析（`[packaging] instanceGuard` >
+  `default`），未知守卫名在**构造期**点名可用列表失败（绝不静默换锁方式）；
+- `settings.py`：`[packaging] instanceGuard`（类型 load 校验、存在性构造期校验）。
+
+**测试**（`tests/test_instance_guard_plugins.py` 17 条判据，RED→GREEN，变异自证）：
+内建第一位/形状；默认守卫产出真 `InstanceLock` 且路径正确、acquire/release
+往返且第二把锁被拒（单实例语义端到端）；find 默认解析；第三方注册；
+重名拒；蹲占拒；未实现 create_lock 调用时响亮失败；未知守卫点名列表；
+`Application` 默认用文件锁、选中守卫时用假守卫的锁（工厂被调用且路径正确）；
+**未知守卫名构造期失败且点名可用列表**；settings 三态解析 + _KNOWN_TABLES 同步。
+
+全量：`1196 passed, 2 skipped`（0.2.73 基线）→ 加 17 条后 `1213 passed, 2 skipped`。
+
 ## 0.2.73 — dev 启动编排插件化（"任意功能都插件化"的第十站：开发服务器）（2026-12-12）
 
 **顶层规则延续**：dev 启动编排（`commands/dev.py` 里对

@@ -17,7 +17,7 @@ from typing import Any, Union
 
 from . import server
 from .bridge import Bridge, JavascriptAPI
-from .instance import InstanceLock
+from .instance_guard_plugin import find_instance_guard
 from .plugin import Plugin, collect_commands, validate_plugin
 from .services import SystemService
 from .settings import Settings
@@ -179,7 +179,7 @@ class Application:
             self._core_api: set[str] | None = set(allowed)
         else:
             self._core_api = None          # None = no restriction (default)
-        self.instance_lock = InstanceLock(settings.app_data_dir / ".instance.lock")
+        self.instance_lock = self._create_instance_lock(settings)
         self.storage = JsonStorage(settings.app_data_dir / settings.storage.filename)
         # 0.2.45: the window-state manager is constructed here (not in run()) so
         # that tests / headless use can reach it without booting a window.
@@ -252,6 +252,17 @@ class Application:
     def register_api(self, api: object) -> "Application":
         self.bridge.register_api(api)
         return self
+
+    def _create_instance_lock(self, settings: Any) -> Any:
+        """Create the single-instance lock via the selected guard (0.2.74).
+
+        ``[packaging] instanceGuard`` selects the guard plugin; the built-in
+        ``default`` reproduces the historical ``InstanceLock`` exactly. An
+        unknown name fails construction listing the available guards.
+        """
+        guard_name = str(getattr(getattr(settings, "packaging", None), "instance_guard", "") or "")
+        guard = find_instance_guard(guard_name or None)
+        return guard.create_lock(settings.app_data_dir / ".instance.lock")
 
     def _build_core_plugins(self) -> list[Any]:
         """Instantiate the four first-party core plugins (0.2.61).

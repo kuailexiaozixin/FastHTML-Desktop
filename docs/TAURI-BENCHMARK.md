@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.74（2026-12-12）— 单实例守卫插件化（"任意功能都插件"第十一站）
+
+**对标发现（生态位收尾）**：单实例锁此前在 `Application.__init__` 里硬构造，
+需要不同锁策略的项目只能绕开框架。
+
+**本轮改动**：`instance_guard_plugin.py` 的守卫协议（`create_lock(path)`），
+`FileLockGuard` 逐字复刻旧锁；`Application` 构造经守卫解析
+（`[packaging] instanceGuard` > `default`），未知守卫名构造期点名失败。
+
+**判据**：`tests/test_instance_guard_plugins.py` 17 条。
+**差距变化**：`gap_open` 仍为 0（深化项），单实例策略由框架写死变为可插拔。
+
 ### 0.2.73（2026-12-12）— dev 启动编排插件化（"任意功能都插件"第十站）
 
 **对标发现（生态位收尾）**：dev 启动编排此前焊死在 CLI 命令的一个硬调用里。

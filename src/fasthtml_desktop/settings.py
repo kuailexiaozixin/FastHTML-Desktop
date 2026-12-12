@@ -67,7 +67,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
     # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
     # portable format — no root, no dpkg toolchain).
-    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend", "devRunner"}),
+    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend", "devRunner", "instanceGuard"}),
 }
 
 
@@ -250,11 +250,16 @@ class PackagingSettings:
     (``commands/dev_runner_plugin.py``): ``"default"`` (the historical
     ``create_application(...).run(dev=True)``) or a third-party runner.
     Same rules as ``build_backend``.
+
+    ``instance_guard`` (0.2.74) names the single-instance guard plugin
+    (``instance_guard_plugin.py``): ``"default"`` (the OS file lock) or a
+    third-party guard. Same rules as ``build_backend``.
     """
     linux_format: str = "deb"
     spec_template: str = ""
     build_backend: str = ""
     dev_runner: str = ""
+    instance_guard: str = ""
 
 
 @dataclass(frozen=True)
@@ -371,6 +376,17 @@ class Settings:
                     )
                 dev_runner = _dr.strip()
 
+        # 0.2.74: `[packaging] instanceGuard` — same rule as buildBackend.
+        instance_guard = ""
+        if "packaging" in raw and isinstance(raw.get("packaging"), Mapping):
+            if "instanceGuard" in raw["packaging"]:
+                _ig = raw["packaging"]["instanceGuard"]
+                if not isinstance(_ig, str):
+                    raise SettingsError(
+                        f"[packaging] instanceGuard 必须是字符串，得到 {_ig!r}"
+                    )
+                instance_guard = _ig.strip()
+
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
         # 落回默认 storage.json，用户的数据去了错的地方且毫无提示）。
@@ -481,7 +497,7 @@ class Settings:
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
-            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner),
+            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner, instance_guard=instance_guard),
         )
 
     @property
