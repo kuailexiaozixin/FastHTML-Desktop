@@ -2,6 +2,33 @@
 
 # Changelog
 
+## 0.2.70 — 第七个官方插件 `SigningPlugin`（"任意功能都插件化"的签名面）（2026-12-12）
+
+**顶层规则延续**：签名原语（`update/signing.py`，0.2.54）此前只能从 Python
+调用——更新流内部用它，但实现自家签名协议（自定义更新器/文档签署/许可证校验）
+的应用要自己穿一层业务 `@api_method`。本轮把同一批原语暴露为桥面插件，
+沿用 0.2.54 的可选依赖契约与 0.2.59 的诚实能力纪律。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/signing_plugin.py`）：
+- `signing.capability` / `generateKeypair` / `sign` / `verify` /
+  `signB64` / `verifyB64` 六命令；
+- 文本消息走 UTF-8，二进制走 base64（`signB64`/`verifyB64` 精确字节，两种拼写永不混淆）；
+- **缺后端 → `SIGNING_BACKEND_MISSING`** 点名 `[signing]` extra（capability
+  与命令共用一个 probe，永不矛盾）；
+- 坏密钥/坏 base64 → `INVALID_PARAMS` 点名字段（不经桥吞成内部错误）；
+- `verify` 返回 False 是**结果不是 RPC 错误**；
+- 门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_signing_plugin.py` 20 条判据，RED→GREEN，变异自证）：
+generate→sign→verify 往返（128 hex 签名断言）；篡改消息 verify=False；
+全零签名 verify=False 非错误；非 UTF-8 字节经 B64 往返；插件签名与原语
+`signing.verify` 交叉验证（证明没有重实现）；capability 两态；
+**后端缺失三态**（capability false、generateKeypair/sign 点名 extra）；
+坏 privateKey（参数化 4）/坏密钥材料/非文本 message/坏 base64/空 signature
+各拒且 `INVALID_PARAMS` 点名字段；门控三态；六命令注册；包导出。
+
+全量：`1120 passed, 2 skipped`（0.2.69 基线）→ 加 20 条后 `1140 passed, 2 skipped`。
+
 ## 0.2.69 — 第六个官方插件 `HttpPlugin`（生态深化：出站 HTTP 能力，scope 守卫）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `http`（`tauri-plugin-http`）让 JS 直接发 HTTP 请求；
