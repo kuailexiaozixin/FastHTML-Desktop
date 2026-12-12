@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fasthtml-desktop"
-version = "0.2.131"
+version = "0.2.132"
 description = "A lean Python desktop application framework: PyWebView + FastHTML/FastAPI + FastMCP + PyInstaller"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,10 +26,17 @@ dependencies = [
     "pywebview>=6.2",
     "packaging>=23.0",
     "pydantic>=2.0",
+    # 0.2.132: FastHTML is the framework's namesake UI core (the default ASGI
+    # app IS the FastHTML app — pinned by test_fasthtml_core.py), so it is a
+    # CORE dependency, not an extra. Distribution name is python-fasthtml,
+    # import name is fasthtml.
+    "python-fasthtml>=0.12",
 ]
 
 [project.optional-dependencies]
-ui = ["python-fasthtml>=0.12"]
+# 0.2.132: `ui` is an empty compatibility alias — python-fasthtml moved to
+# core dependencies; existing `pip install fasthtml-desktop[ui]` keeps working.
+ui = []
 mcp = ["fastmcp>=2.0"]
 # 0.2.54: Ed25519 provenance for update artifacts (Tauri updater parity).
 # Only needed when `[applicationUpdate] publicKey` is set in forge.toml.
@@ -42,7 +49,7 @@ shortcuts = ["pynput>=1.7"]
 # notification-area APIs) — an OPTIONAL dependency because a tray host cannot
 # be stdlib-only on any platform.
 tray = ["pystray>=0.19"]
-all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0", "cryptography>=42.0", "pynput>=1.7", "pystray>=0.19"]
+all = ["fastmcp>=2.0", "pyinstaller>=6.0", "cryptography>=42.0", "pynput>=1.7", "pystray>=0.19"]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]

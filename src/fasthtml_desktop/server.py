@@ -87,7 +87,10 @@ def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
     A caller-supplied ASGI app wins (same object returned); framework capabilities
     (health/version probes + /api OpenAPI) are mounted onto it so startup readiness
     and the documented REST surface both work in the real `forge dev` flow.
-    Falls back to a FastAPI app when FastHTML is not installed (optional extra).
+    FastHTML is a CORE dependency since 0.2.132 (the framework is named for it,
+    and the runtime contract pins its app as the default) — a broken install
+    missing it fails loudly here instead of silently degrading to a bare
+    FastAPI surface.
 
     0.2.48 (G07): the app gets a Content-Security-Policy response header on
     every 2xx page — Tauri's default posture. The header is attached via the
@@ -100,15 +103,10 @@ def build_asgi_app(settings: Settings, *, asgi_app: Any = None) -> Any:
         app = asgi_app
         _mount_framework_capabilities(app, settings)
     else:
-        try:
-            from .ui import create_ui
+        from .ui import create_ui
 
-            app, _rt = create_ui(settings.project.name)
-            _mount_framework_capabilities(app, settings)
-        except ImportError:  # pragma: no cover - FastHTML is an optional extra
-            # No FastHTML: the API app itself becomes the root, probes still mounted.
-            app = _api_app(settings)
-            _mount_framework_capabilities(app, settings)
+        app, _rt = create_ui(settings.project.name)
+        _mount_framework_capabilities(app, settings)
 
     # 0.2.48: attach the CSP header through the app's own middleware stack.
     # add_middleware exists on FastAPI/Starlette apps (including FastHTML's);

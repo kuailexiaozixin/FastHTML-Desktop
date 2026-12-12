@@ -116,6 +116,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.132（2026-12-12）— FastHTML 提为核心依赖：名实归一（用户指正）
+
+**用户指正**：项目以 FastHTML 命名、运行时契约已钉死默认 app 为 FastHTML
+app，但声明层将 python-fasthtml 置于 `ui` extra——全新核心安装不带它时
+默认路径静默回退纯 FastAPI 面，名实矛盾。本轮归一：
+
+**本轮改动**：python-fasthtml 提入核心 dependencies；ui 保留空兼容别名；
+all 去重；删除 build_asgi_app 的 ImportError 回退（fail-fast）；
+DEPENDENCY-REVIEW 与 README 同步。
+
+**判据**：`test_fasthtml_dependency_fix.py` 改写（核心声明 + 别名兼容），
+fasthtml_core/import-cheapness 保持绿。
+**差距变化**：`gap_open` 仍为 0（纠正依赖面名实矛盾）。
+
 ### 0.2.131（2026-12-12）— staged relaunch 标记（深化：installed 的跨进程半边）
 
 **对标深化**：`download.installed` 只通知运行中进程；「重启安装」的事实须

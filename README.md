@@ -36,8 +36,8 @@ Install from source:
 ```bash
 git clone https://github.com/kuailexiaozixin/FastHTML-Desktop.git
 cd FastHTML-Desktop
-pip install -e .                  # core (FastAPI + pywebview + packaging + pydantic)
-pip install -e ".[all]"           # + FastHTML, FastMCP, PyInstaller + all plugin extras
+pip install -e .                  # core (FastHTML + FastAPI + pywebview + packaging + pydantic)
+pip install -e ".[all]"           # + FastMCP, PyInstaller + all plugin extras
 ```
 
 Optional extras unlock individual plugins: `.[signing]` (Ed25519),

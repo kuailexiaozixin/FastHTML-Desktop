@@ -3241,3 +3241,28 @@ clear 报告、损坏/非对象点名拒绝、下载成功落盘（含 manifest 
 全量：`1693 passed, 2 skipped`（0.2.130 基线）→ 加 12 条后 `1705 passed, 2 skipped`。
 
 ## 0.2.130
+## 0.2.132 — FastHTML 提为核心依赖：名实归一（用户指正）（2026-12-12）
+
+**用户指正**：「项目叫 FastHTML-Desktop，fasthtml 怎么是可选项？这个项目
+应该以 FastHTML 为核心。」核实成立：运行时契约早已钉死默认 ASGI app
+即 FastHTML app（`test_fasthtml_core.py`），但声明层把它放在 `ui` extra——
+全新 `pip install fasthtml-desktop` 不带 fasthtml 时默认路径静默回退纯
+FastAPI 面，与命名、自述（PyWebView + FastHTML/FastAPI）双重矛盾。
+
+**本轮改动**：
+- `python-fasthtml>=0.12` 提入核心 `dependencies`（import 名仍为 `fasthtml`）；
+- `ui` extra 保留为空兼容别名——旧 `pip install …[ui]` 命令继续有效；
+  `all` extra 去掉重复条目；
+- 删除 `server.build_asgi_app` 的 ImportError 回退分支（核心依赖缺失应
+  fail-fast 显式失败，而非静默降级；`_api_app` 作为 /api 子应用构造器保留）；
+- 文档同步：DEPENDENCY-REVIEW 核心表加 fasthtml 行、extras 表 ui 改兼容注记；
+  README 安装行更新（core 即含 FastHTML）。
+
+**测试**（`test_fasthtml_dependency_fix.py` 改写声明判据 + 新增别名判据，
+RED→GREEN，变异自证）：核心依赖含 python-fasthtml 的声明钉死、ui 空别名兼容、
+doctor 按发行名报告、import 名不变；fasthtml_core 三判据与 import-cheapness
+判据保持绿（fasthtml 仍懒导入，`import fasthtml_desktop` 不变快）。
+
+全量：`1705 passed, 2 skipped`（0.2.131 基线）→ 净 +1 条后 `1706 passed, 2 skipped`。
+
+## 0.2.131

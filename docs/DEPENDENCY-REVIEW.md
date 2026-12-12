@@ -16,11 +16,12 @@
 | pywebview | >=6.2 | 6.2.1 | 系统 WebView 原生窗口 + 文件对话框 + js_api 桥 |
 | packaging | >=23.0 | 26.0 | `settings.py` 的语义化版本号校验（Version/InvalidVersion） |
 | **pydantic** | >=2.0 | 2.14.4 | **本次复盘补声明**：`sdui.py` 40 个原语的 BaseModel/Field |
+| **python-fasthtml** | >=0.12 | 0.15.2 | **0.2.132 提为核心依赖**（此前在 ui extra）：框架命名所指的默认 UI 核心——`build_asgi_app` 的默认 app 即 FastHTML app（test_fasthtml_core 钉死）；import 名为 `fasthtml` |
 
 ### 可选依赖（extras）
 | extra | 库 | 本机版本 | 用途 |
 |---|---|---|---|
-| ui | python-fasthtml>=0.12 | **0.15.2（已装）** | `ui/__init__.py` 的 `create_ui()`（FastHTML SSR）；import 名为 `fasthtml` |
+| ui | （空别名，0.2.132 起兼容保留） | — | python-fasthtml 已提为核心依赖；旧 `pip install …[ui]` 命令继续有效（no-op） |
 | mcp | fastmcp>=2.0 | 4.0.8 | `mcp/server.py` 的 FastMCP server + Tool.from_function |
 | signing | cryptography>=42.0 | 已装 | `plugins/signing_plugin.py` Ed25519（0.2.70） |
 | shortcuts | pynput>=1.7 | 已装 | `plugins/shortcut_plugin.py` 全局热键（0.2.60） |
