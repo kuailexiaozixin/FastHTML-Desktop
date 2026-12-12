@@ -8,6 +8,7 @@ filename safety, SHA-256 verification) is unchanged.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import platform
 import re
@@ -20,6 +21,8 @@ import httpx
 from packaging.version import InvalidVersion, Version
 
 from ..settings import Settings
+
+LOGGER = logging.getLogger(__name__)
 
 
 class _DownloadCancelled(Exception):
@@ -45,6 +48,21 @@ def _as_size(value: Any) -> int:
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 
+
+class _EventSink:
+    """Where an updater reports lifecycle events (progress / cancel) (0.2.110).
+
+    The Application wires this to ``bridge.emit`` under the ``applicationUpdate.*``
+    prefix; a bare updater (headless, or a pre-0.110 construction) keeps the
+    default no-op, so adding events is purely additive for every existing
+    caller — the download result dicts, cancel semantics, and the .part
+    resume behaviour (0.2.103) are all unchanged.
+    """
+
+    @staticmethod
+    def _noop(*_args: Any) -> None:
+        return None
+
 # 0.2.27：更新检查对「一次」瞬时网络失败友好——重试一次而非直接判失败。
 _CHECK_RETRY_DELAY_S = 1.0
 
@@ -55,11 +73,37 @@ _PROGRESS_INTERVAL_MS = 250
 
 
 class ApplicationUpdater:
-    def __init__(self, settings: Settings, progress: Optional[ProgressCallback] = None) -> None:
+    def __init__(self, settings: Settings, progress: Optional[ProgressCallback] = None,
+                 on_event: Optional[Callable[[str, dict[str, Any]], None]] = None) -> None:
         self.settings = settings
         self.progress = progress or (lambda _value: None)
         self._cancelled = threading.Event()
         self._download_lock = threading.Lock()
+        # 0.2.110: lifecycle event sink (progress / download.cancelled).
+        # None keeps the historical no-event behaviour for every existing
+        # construction path; Application wires it to bridge.emit.
+        self._on_event = on_event
+
+    def _emit_event(self, event: str, payload: dict[str, Any]) -> None:
+        """Report a lifecycle event. Never raises (0.2.30 emit discipline)."""
+        if self._on_event is None:
+            return
+        try:
+            self._on_event(event, payload)
+        except Exception:
+            LOGGER.debug("FastHTML-Desktop 更新事件发射失败（不影响下载）",
+                         exc_info=True)
+
+    def _emit_progress(self, payload: dict[str, Any]) -> None:
+        """Progress callback wrapper that also reports it as an event (0.2.110)."""
+        self.progress(payload)
+        self._emit_event("download.progress", payload)
+
+    def _emit_cancelled(self) -> None:
+        """A user-initiated cancel is terminal for THIS download; report it
+        (0.2.110). The .part partial is intentionally KEPT (0.2.103): the
+        next attempt resumes it, so cancel = stop, not delete."""
+        self._emit_event("download.cancelled", {"reason": "user"})
 
     def check(self) -> dict[str, Any]:
         if not self.settings.application_update.enabled:
@@ -219,7 +263,11 @@ class ApplicationUpdater:
         return response.text.strip()
 
     def cancel(self) -> bool:
+        # 0.2.110: a cancel is an event the UI can observe (download.cancelled).
+        # The .part partial is deliberately kept for the next attempt's resume
+        # (0.2.103): cancel stops the download, it does not delete progress.
         self._cancelled.set()
+        self._emit_cancelled()
         return True
 
     def _get_release(self) -> dict[str, Any]:
@@ -422,7 +470,11 @@ class ApplicationUpdater:
                                     # 0.2.95: numeric bytes ride along with the
                                     # display strings (downloaded/total, 0 when
                                     # the length is unknown) for JS-side math.
-                                    self.progress({
+                                    # 0.2.110: _emit_progress also reports the
+                                    # event (download.progress); the standalone
+                                    # callback is unchanged for every existing
+                                    # construction path.
+                                    self._emit_progress({
                                         "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
                                         "percentage": pct,
                                         "downloaded": downloaded,
@@ -432,7 +484,7 @@ class ApplicationUpdater:
                         # 到达时（小文件、本机镜像、内存 fixture），上面只发出过
                         # 第一份，终态 100% 永远到不了面板。这里补发一次。
                         if last_sent_pct != 100:
-                            self.progress({
+                            self._emit_progress({
                                 "sizeShow": f"{self.bytes_to_size(downloaded)} / {self.bytes_to_size(total_size)}",
                                 "percentage": 100,
                                 "downloaded": downloaded,

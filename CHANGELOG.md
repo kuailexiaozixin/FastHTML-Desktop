@@ -2705,3 +2705,33 @@ focused 双态反映、缺属性句柄默认 False；maximized 双态（0.2.107 
 全量：`1548 passed, 2 skipped`（0.2.107 基线）→ 加 5 条后 `1553 passed, 2 skipped`。
 
 ## 0.2.107
+
+## 0.2.110 — 更新生命周期事件（深化：progress/cancel 统一走事件流）（2026-12-12）
+
+**生态位深化**：进度回调自 0.2.40 起存在，但取消完全无信号——
+`applicationUpdate.cancel` 静默置事件标志，JS 侧无从确认取消是否真的发生。
+Tauri 的 updater 有更新完整事件流。本轮把生命周期事件统一到一个
+`applicationUpdate.*` 事件流：
+
+- `ApplicationUpdater` 新增可选 `on_event(event, payload)` sink；进度
+  回调点改走 `_emit_progress`（同时走原回调 + 发 `download.progress` 事件）；
+- `cancel()` 发出 `download.cancelled`（`{reason:"user"}`）——取消从静默
+  变可观测；`.part` 残片**保留**（0.2.103 续传靠它）：取消是停，不是删；
+- `Application` 在构造时把 on_event 接到 `bridge.emit` 的
+  `applicationUpdate.*` 命名空间，与既有 progress 事件成一致事件流；
+- 纯加法：无 on_event 的既有构造路径（含全部老测试）行为逐字节不变；
+- emit 失败绝不炸下载（0.2.30 emit 纪律扩展到事件发射）。
+
+**测试**（`tests/test_update_events.py` 7 条判据，RED→GREEN，变异自证）：
+进度事件化（终态 100 + 数值字段透传）；中途取消发出 cancel 事件；
+**取消保留 .part 残片**（0.2.103 续传不被破坏）；取消载荷点名 reason；
+无 sink 的历史构造静默无事件；sink 抛错下载照常成功。
+
+过程记录：本轮测试假件经历了三轮修正——`_download` 替换路线绕过事件点、
+stream 生成器/接收器角色误解、LOGGER 未定义被 except 捕获链暴露；
+最终改为"真实 `_download` + 假 httpx.Client + cancel_at_chunk 触发真实
+cancel()"的路线，7 条判据全部真事件驱动。
+
+全量：`1556 passed, 2 skipped`（0.2.109 基线）→ 加 7 条后 `1563 passed, 2 skipped`。
+
+## 0.2.109

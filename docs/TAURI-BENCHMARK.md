@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.110（2026-12-12）— 更新生命周期事件（深化：progress/cancel 统一事件流）
+
+**对标发现（生态位深化）**：进度回调存在但取消无信号——JS 无从确认取消
+是否发生。Tauri updater 有完整事件流。
+
+**本轮改动**：`ApplicationUpdater` 加 `on_event` sink（可选，纯加法）；
+进度点同时发 `download.progress`；`cancel()` 发 `download.cancelled`
+（残片保留供续传——取消是停不是删）；Application 接到
+`applicationUpdate.*` 事件流；emit 失败不炸下载。
+
+**判据**：`tests/test_update_events.py` 7 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.109（2026-12-12）— 窗口状态恢复的 maximized 语义补齐（深化）
 
 **对标发现（生态位深化）**：`restore` 叠加保存的 `maximized` 标志自

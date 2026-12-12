@@ -204,8 +204,15 @@ class Application:
         )
         self.bridge.set_capability_registry(self._capability_registry)
         # Vendored from PPX: application self-update via Bridge RPCs.
+        # 0.2.110: progress still flows through the historical callback;
+        # lifecycle events (download.cancelled) now flow through on_event
+        # — both land on the same applicationUpdate.* namespace so a JS
+        # listener sees one coherent event stream.
         self.application_updater = ApplicationUpdater(
-            settings, lambda progress: self.bridge.emit("applicationUpdate.progress", progress)
+            settings,
+            lambda progress: self.bridge.emit("applicationUpdate.progress", progress),
+            on_event=lambda event, payload: self.bridge.emit(
+                f"applicationUpdate.{event}", payload),
         )
         self._server_thread: threading.Thread | None = None
         self._port = settings.development.port
