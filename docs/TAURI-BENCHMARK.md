@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.113（2026-12-12）— `dialog.openFile` 取消语义（深化）
+
+**对标发现（生态位深化）**：文件对话框取消后返回空数组，与「选了零个」
+无法区分；Tauri 的 `open()` 取消返回 `null`。
+
+**本轮改动**：`open_file_dialog(..., with_status=True)` 返回
+`{files, cancelled}`（原生空结果即取消）；`dialog.openFile` 走富形状，
+`system.openFileDialog` 历史别名纯 list 形状不变（同一实现两契约）。
+
+**判据**：`test_dialog_plugin.py` +6 条、`test_dialog_file_types.py` +5 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.112（2026-12-12）— 多显示器窗口恢复（深化：副屏窗口重启回副屏）
 
 **缺陷修复（实测抓出）**：`setMonitor`（0.2.99）能把窗口移到副屏，但恢复

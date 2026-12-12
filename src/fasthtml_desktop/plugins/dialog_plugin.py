@@ -11,7 +11,7 @@ ONE implementation (``SystemService`` methods — the plugin delegates, it does
 not re-implement):
 
     dialog.capability                       -> {"available", "backend"}
-    dialog.openFile {fileTypes?, directory?, multiple?} -> [paths]
+    dialog.openFile {fileTypes?, directory?, multiple?} -> {"files", "cancelled"}
     dialog.saveFile {filename?, fileTypes?, directory?} -> path
     dialog.selectDirectory {directory?}   -> path
 
@@ -22,7 +22,9 @@ Boundary with core ``system`` (drawn deliberately):
   (the 0.2.61 byte-compatibility discipline);
 * ``dialog`` is the grantable face: ``core_api=["dialog"]`` enables dialogs
   WITHOUT the rest of system — the least-privilege shape Tauri's plugin
-  model exists to provide.
+  model exists to provide. Its ``openFile`` reports the CANCEL outcome
+  (``cancelled: true``) that a list-shaped alias cannot express — Tauri's
+  ``open()`` returns null on cancel, and this is the equivalent signal.
 
 ``capability`` honestly reports whether a window exists to host a native
 dialog (pywebview needs one); the service methods themselves raise a clear
@@ -49,10 +51,15 @@ class DialogPlugin(Plugin):
         service = self._app.system
         return {
             "capability": self._capability,
-            "openFile": service.open_file_dialog,
+            # 0.2.113: the cancel signal travels with the files — a native
+            # dialog's empty result MEANS dismissed, never "selected nothing".
+            "openFile": self._open_file,
             "saveFile": service.save_file_dialog,
             "selectDirectory": service.select_directory,
         }
+
+    def _open_file(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return self._app.system.open_file_dialog(*args, **kwargs, with_status=True)
 
     def _capability(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         window = getattr(self._app, "window", None) if self._app is not None else None

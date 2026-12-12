@@ -48,9 +48,56 @@ class _FakeWindow:
         return (str(Path("/tmp") / "a.png"),)
 
 
+class _CancellingWindow(_FakeWindow):
+    """A window whose native dialog is dismissed (pywebview's empty result)."""
+
+    def create_file_dialog(self, **kwargs):
+        self.calls.append(kwargs)
+        return ()
+
+
 def _svc(settings):
     window = _FakeWindow()
     return SystemService(settings, lambda: window), window
+
+
+# --- with_status (0.2.113): the honest cancel signal ------------------------------------------
+
+def test_default_shape_is_a_plain_list(settings):
+    svc, _window = _svc(settings)
+    out = svc.open_file_dialog()
+    assert isinstance(out, list) and out[0]["path"].endswith("a.png"), out
+
+
+def test_with_status_reports_cancelled_false_on_a_pick(settings):
+    svc, _window = _svc(settings)
+    out = svc.open_file_dialog(with_status=True)
+    assert out == {"cancelled": False,
+                   "files": [{"filename": "a.png", "ext": ".png",
+                              "dir": str(Path("/tmp")), "path": str(Path("/tmp") / "a.png")}]}, out
+
+
+def test_with_status_reports_cancelled_true_when_dismissed(settings):
+    """An empty native result means the user dismissed the dialog."""
+    window = _CancellingWindow()
+    svc = SystemService(settings, lambda: window)
+    out = svc.open_file_dialog(with_status=True)
+    assert out == {"cancelled": True, "files": []}, out
+    # ...and the default shape stays a plain empty list for the alias.
+    assert svc.open_file_dialog() == []
+
+
+def test_traversal_is_refused_for_both_shapes(settings):
+    svc, _window = _svc(settings)
+    for kwargs in ({"with_status": True}, {}):
+        with pytest.raises(BridgeError):
+            svc.open_file_dialog(directory="../outside", **kwargs)
+
+
+def test_status_filter_arguments_still_validate(settings):
+    svc, _window = _svc(settings)
+    with pytest.raises(BridgeError):
+        svc.open_file_dialog(file_types=42, with_status=True)
 
 
 # --- _normalize_file_types unit contract -------------------------------------

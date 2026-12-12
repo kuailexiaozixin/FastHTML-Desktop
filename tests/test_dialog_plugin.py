@@ -37,14 +37,20 @@ def app(settings, monkeypatch):
     The fakes are patched on the CLASS *before* construction, because both
     the system plugin and the dialog plugin capture bound methods at
     registration time — patching the instance afterwards would miss both.
+
+    0.2.113: fake_open takes with_status and returns the status shape when
+    asked (the plugin always asks; the system alias asks never).
     """
     from fasthtml_desktop.services.system import SystemService
 
     calls = {"open": [], "save": [], "dir": []}
 
-    def fake_open(self, file_types=None, directory="", multiple=True):
-        calls["open"].append((file_types, directory, multiple))
-        return ["/picked/a.txt", "/picked/b.txt"]
+    def fake_open(self, file_types=None, directory="", multiple=True, with_status=False):
+        calls["open"].append((file_types, directory, multiple, with_status))
+        files = ["/picked/a.txt", "/picked/b.txt"]
+        if with_status:
+            return {"files": files, "cancelled": False}
+        return files
 
     def fake_save(self, filename="", file_types=None, directory=""):
         calls["save"].append((filename, file_types, directory))
@@ -72,8 +78,11 @@ def test_open_file_delegates_with_args_passed_through(app):
     # bridge passes params verbatim as Python kwargs (snake_case names)
     res = _call(app, "dialog.openFile",
                 {"file_types": [["Images", ["*.png"]]], "directory": "/data", "multiple": False})
-    assert res["ok"] and res["data"] == ["/picked/a.txt", "/picked/b.txt"], res
-    assert app._test_calls["open"] == [([["Images", ["*.png"]]], "/data", False)]
+    assert res["ok"], res
+    # 0.2.113: the plugin face carries the cancel signal alongside the files.
+    assert res["data"] == {"files": ["/picked/a.txt", "/picked/b.txt"],
+                           "cancelled": False}, res
+    assert app._test_calls["open"] == [([["Images", ["*.png"]]], "/data", False, True)]
 
 
 def test_save_file_delegates(app):
@@ -94,6 +103,52 @@ def test_dialog_and_system_share_one_implementation(app):
     _call(app, "dialog.openFile", {})
     _call(app, "system.openFileDialog", {})
     assert len(app._test_calls["open"]) == 2, app._test_calls
+
+
+def test_dialog_asks_for_status_the_system_alias_does_not(app):
+    """0.2.113: the with_status flag separates the two faces' contracts."""
+    _call(app, "dialog.openFile", {})
+    _call(app, "system.openFileDialog", {})
+    assert [entry[3] for entry in app._test_calls["open"]] == [True, False], \
+        app._test_calls["open"]
+
+
+def test_system_alias_still_returns_a_plain_list(app):
+    """Byte compatibility: the historical shape never gains a status wrapper."""
+    res = _call(app, "system.openFileDialog", {})
+    assert res["data"] == ["/picked/a.txt", "/picked/b.txt"], res
+
+
+def test_cancelled_dialog_reports_cancelled_true(settings, monkeypatch):
+    """A dismissed native dialog reports cancelled: true with no files
+    (the signal a list-shaped return could not express)."""
+    from fasthtml_desktop.plugins import DialogPlugin
+    from fasthtml_desktop.services.system import SystemService
+
+    def fake_open(self, file_types=None, directory="", multiple=True, with_status=False):
+        if with_status:
+            return {"files": [], "cancelled": True}
+        return []
+
+    monkeypatch.setattr(SystemService, "open_file_dialog", fake_open)
+    app = Application(settings, plugins=[DialogPlugin()])
+    res = _call(app, "dialog.openFile", {})
+    assert res["ok"] and res["data"] == {"files": [], "cancelled": True}, res
+
+
+def test_selected_dialog_reports_cancelled_false_with_files(settings, monkeypatch):
+    from fasthtml_desktop.plugins import DialogPlugin
+    from fasthtml_desktop.services.system import SystemService
+
+    files = [{"filename": "a.png", "ext": ".png", "dir": "/d", "path": "/d/a.png"}]
+
+    def fake_open(self, file_types=None, directory="", multiple=True, with_status=False):
+        return {"files": files, "cancelled": False} if with_status else files
+
+    monkeypatch.setattr(SystemService, "open_file_dialog", fake_open)
+    app = Application(settings, plugins=[DialogPlugin()])
+    res = _call(app, "dialog.openFile", {"multiple": True})
+    assert res["data"] == {"files": files, "cancelled": False}, res
 
 
 def test_system_aliases_still_exist(app):

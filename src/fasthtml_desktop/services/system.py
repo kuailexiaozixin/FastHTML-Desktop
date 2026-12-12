@@ -196,7 +196,16 @@ class SystemService:
             return subprocess.call(["xdg-open", target]) == 0
         return False
 
-    def open_file_dialog(self, file_types=None, directory: str = "", multiple: bool = True) -> list:
+    def open_file_dialog(self, file_types=None, directory: str = "", multiple: bool = True,
+                         with_status: bool = False):
+        """Open a file dialog. Returns ``[{filename, ext, dir, path}, ...]`` by default.
+
+        0.2.113: ``with_status=True`` returns ``{"files": [...], "cancelled":
+        bool}`` instead — a native dialog cannot report "selected nothing", so
+        an empty native result MEANS the user dismissed the dialog, and the
+        dialog plugin (the grantable face) surfaces that while the historical
+        ``system.openFileDialog`` alias keeps its plain-list shape byte-for-byte.
+        """
         import webview
         window = self._require_window()
         # 0.2.10：directory 原样传入 webview.create_file_dialog。pywebview 在部分
@@ -210,10 +219,13 @@ class SystemService:
         )
         if isinstance(result, (str, Path)):
             result = [result]
-        return [
+        files = [
             {"filename": Path(i).name, "ext": Path(i).suffix, "dir": str(Path(i).parent), "path": str(i)}
             for i in (result or [])
         ]
+        if with_status:
+            return {"files": files, "cancelled": not bool(result)}
+        return files
 
     def save_file_dialog(self, filename: str = "", file_types=None, directory: str = "") -> str:
         import webview

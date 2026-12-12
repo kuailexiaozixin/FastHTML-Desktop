@@ -2783,3 +2783,24 @@ JS 侧拿到 `download` 返回就知道成功，但纯事件驱动（另起进�
 全量：`1566 passed, 2 skipped`（0.2.111 基线）→ 加 5 条后 `1573 passed, 2 skipped`。
 
 ## 0.2.111
+## 0.2.113 — `dialog.openFile` 取消语义（深化：Tauri open() 的 null 对偶）（2026-12-12）
+
+**生态位深化**：文件对话框取消后返回空数组 `[]`——与「选了零个文件」
+无法区分；JS 侧只能猜用户是否取消了。Tauri 的 `open()` 取消返回 `null`。
+本轮在**可授权的新面**上补齐这个信号（历史别名逐字节不变）：
+
+- `SystemService.open_file_dialog(..., with_status=False)` 加可选参数；
+  `True` 时返回 `{"files": [...], "cancelled": bool}`——原生对话框的
+  空结果即「被取消」（原生对话框没有「选了零个」这个状态）；
+- `dialog.openFile`（0.2.78 的可授权面）走 `with_status=True`，与
+  `system.openFileDialog` 历史别名同一实现、不同形状；
+- 别名形状不变：纯 list（既有应用零迁移）。
+
+**测试**（`test_dialog_plugin.py` +6 条、`test_dialog_file_types.py` +5 条，RED→GREEN，变异自证）：
+插件面富形状（files+cancelled）；真假窗口两态；取消真实路径（native 空
+结果→cancelled=True）；穿越/坏 file_types 对两形状同样校验；
+插件带 with_status=True 而别名为 False（同一实现两契约的钉死）。
+
+全量：`1573 passed, 2 skipped`（0.2.112 基线）→ 加 11 条后 `1582 passed, 2 skipped`。
+
+## 0.2.112
