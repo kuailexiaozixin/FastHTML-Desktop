@@ -3266,3 +3266,39 @@ doctor 按发行名报告、import 名不变；fasthtml_core 三判据与 import
 全量：`1705 passed, 2 skipped`（0.2.131 基线）→ 净 +1 条后 `1706 passed, 2 skipped`。
 
 ## 0.2.131
+## 0.2.133 — FastHTML 面一等化：框架默认身份页 + app.ui() 注册入口（深化：绝对中心落地）（2026-12-12）
+
+**用户追问**：「除了声明，项目是否实质以 FastHTML 为核心？请务必确保
+FastHTML 的突出地位。」本轮先做实质审计、再补两处真实差距：
+
+**审计结论（运行面已实质以 FastHTML 为核心，证据钉死）**：
+默认 ASGI app 即 FastHTML app（test_fasthtml_core 钉死）；窗口加载的
+127.0.0.1 页面即 FastHTML 渲染面；官方脚手架 app.py 用 FastHTML 组件；
+bridge 脚本经 fast_app 头部注入。但「绝对中心」此前仍是隐性状态：
+路由面要伸手进 create_ui() 内部拿、框架自身无公开页面注册入口、
+裸构建的根路径无 FastHTML 身份面。
+
+**改动（把中心地位做成一等契约）**：
+- `Application.build_asgi()`：框架自建 FastHTML app 时**捕获其 router**
+  （单一所有权——不再创建会被丢弃的第二个 app）；
+- `Application.ui(name, path)`：框架级页面注册入口（重复路径点名拒绝，
+  参数校验同全站纪律）；`app.ui_router` 直接给到所服务 app 的 router；
+  `app.ui_pages` 登记在册；
+- **框架默认 FastHTML 身份页**：未自挂 `/` 的应用，`/` 渲染项目名 +
+  「Powered by FastHTML-Desktop」+ 桥脚本说明（FastHTML 组件渲染、
+  fast_app 头注入）；`_default_page_done` 防重入；
+- **用户内容永不遮蔽**：模板的 `@rt("/")`、自定义 `asgi_app` 的根路径
+  都优先于默认页（双重检测：本注册表 + 所服务 app 实时路由表）；
+- 调用方传入非 FastHTML asgi_app 时：身份契约不变（原对象返回 + 探针面
+  挂载），`ui_router`/`ui()` 诚实拒绝并说明原因。
+
+**测试**（`tests/test_fasthtml_surface.py` 16 条，RED→GREEN，变异自证）：
+默认根路径身份页（200/项目名/桥脚本/注册表）；重入仅装一次；
+探针面不受影响；ui() 注册送达；用户根页胜出；重复路径点名；
+坏路径拒；ui_pages 防御副本；模板形态不被遮蔽；非 FastHTML app
+诚实拒绝；router 注册送达。另 `test_server_layer.py` 路由等价判据
+更新为「等价 + 恰差 `/`」并钉死差集内容（0.2.133 的有意增量）。
+
+全量：`1706 passed, 2 skipped`（0.2.132 基线）→ `1719 passed, 2 skipped`。
+
+## 0.2.132

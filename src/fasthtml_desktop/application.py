@@ -126,6 +126,13 @@ class Application:
         self.settings = settings
         self.asgi_app = asgi_app
         self.bridge = Bridge()
+        # 0.2.133: the framework's own FastHTML page surface (see ui()/ui_pages
+        # and _ensure_default_fasthtml_page below). Empty by default: the
+        # identity page is only installed when the app registers none of its own.
+        self._ui_router: Any = None
+        self._ui_paths: set[str] = set()
+        self._ui_pages: list[dict[str, str]] = []
+        self._default_page_done = False
         # 0.2.49: the multi-window registry (G04). `self.window` is kept as a
         # property alias for the PRIMARY window below, so pre-0.2.49 readers
         # (and every existing app) keep working; new code can address extra
@@ -468,9 +475,135 @@ class Application:
 
         Construction lives in :mod:`fasthtml_desktop.server`; Application only
         caches the result. Public API is unchanged.
+
+        0.2.133: the framework's own FastHTML identity page is installed here
+        when (and only when) the app has registered no ``/`` page of its own.
         """
-        self.asgi_app = server.build_asgi_app(self.settings, asgi_app=self.asgi_app)
+        self._materialise_ui()
+        try:
+            self._ensure_default_fasthtml_page()
+        except Exception:
+            LOGGER.debug("FastHTML 默认身份页安装失败（不阻断 ASGI 构建）",
+                         exc_info=True)
         return self.asgi_app
+
+    def _materialise_ui(self) -> None:
+        """Create/capture the served FastHTML app exactly once (0.2.133).
+
+        The FastHTML app is created here (when the caller supplied none) and
+        its router captured, so :meth:`ui` pages always land on the app that
+        is actually served — never on an orphaned second one. Deliberately
+        does NOT install the default identity page: a user page registered
+        through :meth:`ui` must win ``/`` before the default is considered.
+        """
+        if self._ui_router is None and self.asgi_app is None:
+            from .ui import create_ui
+
+            self.asgi_app, self._ui_router = create_ui(
+                self.settings.project.name)
+        self.asgi_app = server.build_asgi_app(
+            self.settings, asgi_app=self.asgi_app)
+        if self._ui_router is None and hasattr(self.asgi_app, "rt"):
+            self._ui_router = self.asgi_app.rt
+
+    # --- FastHTML surface (0.2.133): the namesake core made first-class -----------
+
+    @property
+    def ui_router(self) -> Any:
+        """The FastHTML router of THIS app's served UI (built if needed).
+
+        0.2.133: before this, mounting a page meant reaching into
+        ``create_ui()`` by hand (or hoping the app instance you built was the
+        one being served); the framework now exposes its own surface.
+        ``build_asgi()`` materialises it, so this is always the router of the
+        app actually served. Raises ``ValueError`` when the app's ASGI app is
+        a caller-supplied non-FastHTML app (no router to give).
+
+        Prefer :meth:`ui` (it also guards duplicates); the raw router stays
+        available for advanced use.
+        """
+        self._materialise_ui()
+        if self._ui_router is None:
+            raise ValueError(
+                "本应用未使用框架的 FastHTML 界面 app（传入了自定义 asgi_app），"
+                "ui_router 不可用——请不要传 asgi_app（框架建 FastHTML app），"
+                "或直接对你传入的 app 注册路由。")
+        return self._ui_router
+
+    def ui(self, name: str, path: str = "/") -> Any:
+        """Register a FastHTML page at *path*; returns its route decorator.
+
+        One call per path; a duplicate *path* is refused by name (0.2.133) —
+        the silent last-wins overwrite is exactly what this codebase refuses
+        everywhere else. Usage::
+
+            @app.ui("index")
+            def index(): ...          # '/' by default
+        """
+        if not isinstance(path, str) or not path.startswith("/") or not path.strip():
+            raise ValueError(f"页面路径必须是以 / 开头的非空字符串，得到 {path!r}")
+        registered = getattr(self, "_ui_paths", set())
+        if path in registered:
+            raise ValueError(f"页面路径已注册: {path}（重复注册会覆盖上一个，已拒绝）")
+        rt = self.ui_router
+        try:
+            decorator = rt(path)
+        except Exception:
+            decorator = rt
+        registered.add(path)
+        self._ui_pages.append({"name": name, "path": path})
+
+        def _wrap(fn):
+            decorator(fn)
+            return fn
+
+        return _wrap
+
+    @property
+    def ui_pages(self) -> list[dict[str, str]]:
+        """The framework's registered FastHTML pages (name + path), in order."""
+        return list(self._ui_pages)
+
+    def _ensure_default_fasthtml_page(self) -> None:
+        """Register the framework's own FastHTML identity page — once (0.2.133).
+
+        A fresh app that mounts no page of its own must still serve a real
+        FastHTML-rendered identity page at ``/`` (the core made visible),
+        instead of a bare API-probe surface. An app registering its own
+        ``/`` page wins: the default is installed only when ``/`` is free —
+        checked against BOTH this registry and the served app's live route
+        table (a template-supplied ``@rt("/")`` must never be shadowed).
+
+        Re-entry safe: ``ui()`` reaches back through ``build_asgi()``, so the
+        done-flag is set BEFORE registering.
+        """
+        if getattr(self, "_default_page_done", False):
+            return
+        self._default_page_done = True
+
+        try:
+            from fasthtml.common import A, Div, H1, P
+        except ImportError:  # pragma: no cover - core dependency since 0.2.132
+            return
+
+        if "/" in self._ui_paths:
+            return
+        routes = getattr(self.asgi_app, "routes", None) or []
+        if any(getattr(r, "path", None) == "/" for r in routes):
+            return
+
+        @self.ui("framework-home")
+        def _framework_home():
+            return Div(
+                H1(self.settings.project.name or "FastHTML-Desktop"),
+                P("Powered by FastHTML-Desktop — PyWebView + FastHTML + "
+                  "FastAPI + FastMCP + PyInstaller."),
+                P("This window renders through FastHTML; the bridge script "
+                  "(window.forge) is injected by fast_app's headers."),
+                P("Framework pages registered here:",
+                  *(A(f"{p['path']}", href=p["path"],
+                     style="margin-right:12px") for p in self.ui_pages)),
+            )
 
     def _start_server(self) -> None:
         """Start uvicorn in a daemon thread and wait for readiness.

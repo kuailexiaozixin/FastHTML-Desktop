@@ -67,10 +67,13 @@ def test_application_build_asgi_matches_server_layer(tmp_path, monkeypatch):
     assert type(app).__module__.startswith("fasthtml")
     assert TestClient(app).get("/__forge/health").status_code == 200
     assert a.asgi_app is app
-    # Both paths yield equivalent route sets
-    assert {getattr(r, "path", "") for r in app.routes} == {
-        getattr(r, "path", "") for r in build_asgi_app(settings).routes
-    }
+    # Both paths yield equivalent route sets — with ONE intentional delta
+    # (0.2.133): Application.build_asgi installs the framework's FastHTML
+    # identity page at "/", which the bare server layer does not.
+    app_paths = {getattr(r, "path", "") for r in app.routes}
+    srv_paths = {getattr(r, "path", "") for r in build_asgi_app(settings).routes}
+    assert app_paths == srv_paths | {"/"}, (app_paths, srv_paths)
+    assert "Powered by FastHTML-Desktop" in TestClient(app).get("/").text
 
 
 def test_application_source_no_longer_builds_asgi_inline():

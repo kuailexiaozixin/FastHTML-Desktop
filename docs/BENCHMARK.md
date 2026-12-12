@@ -116,6 +116,22 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.133（2026-12-12）— FastHTML 面一等化（深化：绝对中心落地）
+
+**用户追问**：除声明外，项目是否实质以 FastHTML 为核心？审计确认运行面
+已实质核心（默认 app 即 FastHTML app、窗口渲染面、脚手架、bridge 注入
+均钉死）；本轮把「中心地位」从隐性状态做成一等契约：
+
+**本轮改动**：`build_asgi` 单一所有权捕获 router（不再建被丢弃的第二个
+app）；`Application.ui()/ui_router/ui_pages` 公开页面面；框架默认
+FastHTML 身份页（未自挂 `/` 时渲染，`_default_page_done` 防重入）；
+用户内容（模板 `@rt("/")`、自定义 asgi_app）永不遮蔽；非 FastHTML app
+诚实拒绝。
+
+**判据**：`tests/test_fasthtml_surface.py` 16 条 + `test_server_layer.py`
+差集判据（等价 + 恰差 `/`）。
+**差距变化**：`gap_open` 仍为 0（深化项，核心地位契约化）。
+
 ### 0.2.132（2026-12-12）— FastHTML 提为核心依赖：名实归一（用户指正）
 
 **用户指正**：项目以 FastHTML 命名、运行时契约已钉死默认 app 为 FastHTML

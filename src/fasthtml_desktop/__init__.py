@@ -11,7 +11,7 @@ import importlib
 
 from .settings import Settings, SettingsError
 
-__version__ = "0.2.132"
+__version__ = "0.2.133"
 
 _LAZY = {
     "Application": ".application",
