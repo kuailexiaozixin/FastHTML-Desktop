@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.117（2026-12-12）— `notify.send` 图标参数（深化：诚实按平台）
+
+**对标发现（生态位深化）**：通知图标是 Tauri notification 的常规能力；
+我们的 notify 此前无图标面，且其余后端机制无图面可渲染。
+
+**本轮改动**：`icon` 参数（主题名/图片路径）；仅 Linux
+（notify-send `-i`）实现，Win/mac 显式拒绝
+（`NOTIFY_ICON_UNSUPPORTED`，不静默丢图）；
+capability 新增 `icon` 字段。与动作按钮同居一份能力报告。
+
+**判据**：`tests/test_notification_plugin.py` +11 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.116（2026-12-12）— `shortcut.list` 条目带事件名（深化）
 
 **对标发现（生态位深化）**：`shortcut.list` 只回组合键名列表——JS 侧无法

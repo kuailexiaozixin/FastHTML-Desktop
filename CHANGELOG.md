@@ -2870,3 +2870,24 @@ RED→GREEN，变异自证）：
 全量：`1601 passed, 2 skipped`（0.2.115 基线）→ 加 3 条后 `1604 passed, 2 skipped`。
 
 ## 0.2.115
+## 0.2.117 — `notify.send` 图标参数（深化：诚实按平台，Linux 实现其余显式拒绝）（2026-12-12）
+
+**生态位深化**：通知图标是 Tauri notification 的常规能力；我们的 notify 此前
+无图标面。本轮按 0.2.114 的诚实原则补齐：只有真能渲染图标的后端才接受：
+
+- `notify.send {title, body?, actions?, icon?}`：icon 为主题名或图片路径
+  （非空字符串，`None` = 不传，坏类型/空串在后端运行前拒绝）；
+- Linux（notify-send `-i`）：argv 单元素传入（无 shell 展开面）；
+- Windows（ToastText02 无图面）/macOS（AppleScript 无图面）→
+  **`NOTIFY_ICON_UNSUPPORTED`** 显式拒绝，零子进程——与动作按钮同一诚实规则；
+- `notify.capability` 新增 `icon` 布尔（仅 linux-notify-send 为 true），
+  与 `actions` 同居一份能力报告；
+- 图标与动作可同传（`--wait` + `-A` + `-i` 组合渲染，判据钉死）。
+
+**测试**（`tests/test_notification_plugin.py` +11 条判据，RED→GREEN，变异自证）：
+Linux argv 含 `-i` 且不传时无该标志；Win/mac 拒绝零运行；坏 icon 参数化 5 拒；
+capability icon 字段三后端 + 不可用四态；图标+动作同传组合。
+
+全量：`1604 passed, 2 skipped`（0.2.116 基线）→ 加 11 条后 `1615 passed, 2 skipped`。
+
+## 0.2.116

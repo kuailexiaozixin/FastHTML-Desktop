@@ -99,8 +99,9 @@ def test_capability_reports_linux_backend(app, linux_backend):
     cap = _call(app, "notify.capability")
     assert cap["ok"], cap
     # 0.2.114: only the Linux route can report a button click (--wait).
+    # 0.2.117: only the Linux route accepts an icon (-i).
     assert cap["data"] == {"available": True, "backend": "linux-notify-send",
-                           "actions": True}, cap
+                           "actions": True, "icon": True}, cap
 
 
 def test_capability_reports_macos_backend(app, macos_backend):
@@ -119,7 +120,8 @@ def test_capability_reports_unavailable(app, monkeypatch):
     monkeypatch.setattr(np_mod, "_find", lambda exe: False)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     cap = _call(app, "notify.capability")
-    assert cap["data"] == {"available": False, "backend": "", "actions": False}, cap
+    assert cap["data"] == {"available": False, "backend": "", "actions": False,
+                           "icon": False}, cap
 
 
 # --- send --------------------------------------------------------------------------------
@@ -314,6 +316,81 @@ def test_bad_actions_are_invalid_params(app, linux_backend, monkeypatch, bad):
     assert out["ok"] is False and out["error"]["code"] == "INVALID_PARAMS", (bad, out)
     assert "actions" in out["error"]["message"], out["error"]
     assert ran == [], "validation happens before any backend runs"
+
+
+# --- notification icon (0.2.117): Linux-only, like actions on the honesty rule ------------
+
+def test_linux_send_with_icon_passes_it_to_notify_send(app, linux_backend, monkeypatch):
+    seen = {}
+
+    def _fake_run(argv, **kw):
+        seen.update(argv=argv)
+        return _Result()
+
+    monkeypatch.setattr(np_mod.subprocess, "run", _fake_run)
+    out = _call(app, "notify.send", {"title": "完成", "icon": "dialog-ok"})
+    assert out["ok"] and out["data"]["sent"] is True, out
+    assert seen["argv"][:3] == ["notify-send", "-i", "dialog-ok"], seen
+    assert "完成" in seen["argv"], seen
+
+
+def test_linux_send_without_icon_has_no_icon_flag(app, linux_backend, monkeypatch):
+    seen = {}
+
+    def _fake_run(argv, **kw):
+        seen.update(argv=argv)
+        return _Result()
+
+    monkeypatch.setattr(np_mod.subprocess, "run", _fake_run)
+    out = _call(app, "notify.send", {"title": "T"})
+    assert out["ok"], out
+    assert "-i" not in seen["argv"], seen
+
+
+@pytest.mark.parametrize("backend_fixture", ["windows_backend", "macos_backend"])
+def test_icon_on_a_non_supporting_backend_is_refused(app, backend_fixture, monkeypatch, request):
+    """An icon the mechanism cannot show must be refused, never silently dropped."""
+    request.getfixturevalue(backend_fixture)
+    ran = []
+    monkeypatch.setattr(np_mod.subprocess, "run",
+                        lambda argv, **kw: ran.append(argv) or _Result())
+    monkeypatch.setattr(np_mod, "_find", lambda exe: True)
+    out = _call(app, "notify.send", {"title": "T", "icon": "dialog-ok"})
+    assert out["ok"] is False, out
+    assert out["error"]["code"] == "NOTIFY_ICON_UNSUPPORTED", out
+    assert ran == [], "no subprocess may run for an unsupported request"
+
+
+@pytest.mark.parametrize("bad", [42, "", "   ", ["/tmp/x.png"], True])
+def test_bad_icon_is_invalid_params(app, linux_backend, monkeypatch, bad):
+    ran = []
+    monkeypatch.setattr(np_mod.subprocess, "run",
+                        lambda argv, **kw: ran.append(argv) or _Result())
+    out = _call(app, "notify.send", {"title": "T", "icon": bad})
+    assert out["ok"] is False and out["error"]["code"] == "INVALID_PARAMS", (bad, out)
+    assert "icon" in out["error"]["message"], out["error"]
+    assert ran == [], "validation happens before any backend runs"
+
+
+def test_capability_icon_flag_follows_the_backend(app, macos_backend):
+    cap = _call(app, "notify.capability")
+    assert cap["data"]["icon"] is False, cap
+
+
+def test_icon_and_actions_combine_on_linux(app, linux_backend, monkeypatch):
+    seen = {}
+
+    def _fake_run(argv, **kw):
+        seen.update(argv=argv)
+        return _Result(stdout=b"ok\n")
+
+    monkeypatch.setattr(np_mod.subprocess, "run", _fake_run)
+    out = _call(app, "notify.send", {
+        "title": "确认？", "icon": "dialog-question",
+        "actions": [{"id": "ok", "title": "确定"}]})
+    assert out["ok"] and out["data"]["action"] == "ok", out
+    assert "--wait" in seen["argv"] and "-i" in seen["argv"], seen
+    assert "ok=确定" in seen["argv"] and "dialog-question" in seen["argv"], seen
 
 
 # --- capability gating -------------------------------------------------------------------

@@ -98,15 +98,20 @@ class NotificationPlugin(Plugin):
         are fire-and-forget mechanisms with no click channel; reporting
         ``actions: False`` there is the same honesty this plugin applies to
         the backend itself.
+
+        0.2.117: ``icon`` reports whether the backend accepts an icon
+        (a theme name or image path) — again only ``linux-notify-send``.
         """
         backend = self._backend()
         return {"available": bool(backend), "backend": backend,
-                "actions": backend == "linux-notify-send"}
+                "actions": backend == "linux-notify-send",
+                "icon": backend == "linux-notify-send"}
 
     def _send(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         title = kwargs.get("title", args[0] if args else None)
         body = kwargs.get("body", args[1] if len(args) > 1 else "")
         actions = kwargs.get("actions")          # 0.2.114
+        icon = kwargs.get("icon")                # 0.2.117
         # 0.2.59: an explicit message beats the bridge's generic one.
         if not isinstance(title, str) or not title.strip():
             raise BridgeError(
@@ -119,6 +124,7 @@ class NotificationPlugin(Plugin):
                 "INVALID_PARAMS", f"notify.send 的 body 必须是字符串，得到 {type(body).__name__}"
             )
         parsed_actions = _validate_actions(actions)
+        parsed_icon = _validate_icon(icon)
 
         backend = self._backend()
         if not backend:
@@ -137,9 +143,19 @@ class NotificationPlugin(Plugin):
                 f"当前后端（{backend}）无法回报通知按钮点击；"
                 "动作按钮仅 Linux notify-send 支持（见 notify.capability 的 actions 字段）",
             )
+        # 0.2.117: same honesty for the icon. notify-send accepts -i (theme
+        # name or image path); the Windows ToastText02 route and macOS
+        # AppleScript have no icon surface in this plugin's mechanism, and
+        # silently dropping a requested icon would be the same lie.
+        if parsed_icon and backend != "linux-notify-send":
+            raise BridgeError(
+                "NOTIFY_ICON_UNSUPPORTED",
+                f"当前后端（{backend}）不支持通知图标；"
+                "图标仅 Linux notify-send 支持（见 notify.capability 的 icon 字段）",
+            )
 
         argv = _render_command(backend, title=title.strip(), body=body,
-                               actions=parsed_actions)
+                               actions=parsed_actions, icon=parsed_icon)
         if argv is None:  # pragma: no cover - guarded by _backend above
             raise BridgeError("NOTIFY_BACKEND_MISSING", f"未知通知后端: {backend}")
         stdout = self._run_command(argv)
@@ -156,6 +172,22 @@ def _find(executable: str) -> bool:
     import shutil
 
     return shutil.which(executable) is not None
+
+
+def _validate_icon(raw: Any) -> str:
+    """Validate the optional ``icon`` (0.2.117): a non-empty theme name or path.
+
+    ``None`` means absent. Empty strings and non-strings are caller bugs and
+    fail ``INVALID_PARAMS`` naming the field — before any backend runs.
+    """
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or not raw.strip():
+        raise BridgeError(
+            "INVALID_PARAMS",
+            f"notify.send 的 icon 必须是非空字符串（主题名或图片路径），得到 {raw!r}",
+        )
+    return raw
 
 
 def _validate_actions(raw: Any) -> list[dict[str, str]]:
@@ -214,13 +246,18 @@ def _validate_actions(raw: Any) -> list[dict[str, str]]:
 
 
 def _render_command(backend: str, *, title: str, body: str,
-                    actions: list[dict[str, str]] | None = None) -> list[str] | None:
+                    actions: list[dict[str, str]] | None = None,
+                    icon: str = "") -> list[str] | None:
     """The argument vector that raises one notification on *backend*.
 
     0.2.114: with *actions* (Linux only — the only route that can report a
     click), notify-send gains ``--wait`` plus one ``-A id=label`` per action;
     the chosen id comes back on stdout. The other backends never reach this
     with actions (send refuses first), so their branches ignore the parameter.
+
+    0.2.117: with *icon* (Linux only), notify-send gains ``-i <icon>`` — a
+    freedesktop icon THEME name or an image file path, passed as one argv
+    element (no shell-template surface). Other backends refuse earlier.
     """
     # 注入防御：标题/正文绝不直接进模板字符串——它们由单引号包裹并经
     # ApplenScript/PowerShell 各自的转义规则处理。Linux 的 notify-send 把整段
@@ -231,6 +268,8 @@ def _render_command(backend: str, *, title: str, body: str,
             argv.append("--wait")
             for action in actions:
                 argv += ["-A", f"{action['id']}={action['title']}"]
+        if icon:
+            argv += ["-i", icon]
         argv.append(title)
         if body:
             argv.append(body)
