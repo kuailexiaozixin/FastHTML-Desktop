@@ -88,6 +88,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.105（2026-12-12）— download_dir 根治（深化：更新下载改走 app_data_dir）
+
+**根源修复（0.2.103 污染事件的框架侧收尾）**：`download_dir` 此前硬派生
+`Path.home() / "Downloads"`，XDG 隔离对其无效。本轮改为
+`app_data_dir / "downloads"` 派生；既有测试的 monkeypatch 随之撤下，
+端到端套件在真实派生下全绿。升级注意：旧位置的残片不迁移。
+
+**判据**：`tests/test_settings_download_dir.py` 3 条 + 下载全套件回归。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.104（2026-12-12）— archive 索引审计与修正（文档）
 
 **审计发现（文档）**：归档索引的活文档指针指向不存在的 `docs/README.md`

@@ -2,6 +2,25 @@
 
 # Changelog
 
+## 0.2.105 — download_dir 根治（深化：更新下载改走 app_data_dir 派生）（2026-12-12）
+
+**根源修复**：0.2.103 续传开发中发现端到端测试把下载写进真实用户的
+`~/Downloads`——`Settings.download_dir` 硬派生自 `Path.home()`，
+与 XDG 隔离杠杆无关。本轮从框架侧根治（行为变更，面向升级者明示）：
+
+- `download_dir` 改为 `app_data_dir / "downloads"`（XDG 优先、平台根）：
+  更新工件改与应用其他数据同居；测试经 XDG_DATA_HOME 免费隔离；
+- 既有测试中为绕旧派生而打的 monkeypatch 随之撤下，改由派生本身隔离
+  （端到端续传判据在真实派生下全绿即证明）；
+- 升级注意：此前下到 `~/Downloads` 的更新残片不会被自动迁移（续传会从
+  新位置从零拉取；`~/Downloads` 里的旧 .part 可手动删除）。
+
+**测试**（`tests/test_settings_download_dir.py` 3 条新判据 + 既有下载套件回归，变异自证）：
+派生等式 `download_dir == app_data_dir / "downloads"`；XDG 下落在 tmp 内；
+不再等于 `Path.home() / "Downloads"`。
+
+全量：`1538 passed, 2 skipped`（0.2.104 基线）→ 加 3 条后 `1541 passed, 2 skipped`。
+
 ## 0.2.104 — archive 索引审计与修正（文档：归档索引指向与数字对齐）（2026-12-12）
 
 **文档审计**：`docs/archive/README.md`（归档索引）逐项对文件系统核查，

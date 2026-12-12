@@ -572,8 +572,9 @@ class Settings:
         # %APPDATA%\<app_id>, and a prior test's saved window state polluted
         # the next test's "no saved state" premise (test_window_state_*).
         # Honour XDG_DATA_HOME first on ALL platforms: that's the variable a
-        # test (or a relocatable install) would set, and it's already how
-        # download_dir is derived — making the two agree.
+        # test (or a relocatable install) would set. Since 0.2.105
+        # download_dir derives FROM app_data_dir, so the two agree by
+        # construction (before, download_dir ignored XDG entirely).
         xdg = os.environ.get("XDG_DATA_HOME")
         if xdg:
             return Path(xdg) / self.app_id
@@ -588,7 +589,13 @@ class Settings:
 
     @property
     def download_dir(self) -> Path:
-        return Path.home() / "Downloads"
+        # 0.2.105: derived from app_data_dir (XDG-first, platform-rooted), NOT
+        # Path.home()/"Downloads". The old derivation wrote update artifacts
+        # into the operator's personal Downloads folder and could not be
+        # isolated via XDG_DATA_HOME — end-to-end tests leaked there in
+        # 0.2.103. Derived-from-app_data_dir means update downloads live
+        # with the app's other data and tests isolate for free.
+        return self.app_data_dir / "downloads"
 
     @property
     def frontend_dir(self) -> Path:

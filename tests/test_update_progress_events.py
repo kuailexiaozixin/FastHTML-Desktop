@@ -24,10 +24,8 @@ from fasthtml_desktop.settings import Settings
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    # download_dir derives from Path.home()/Downloads (NOT XDG) — redirect it
-    # under tmp so these end-to-end downloads never touch the real profile.
-    monkeypatch.setattr(Settings, "download_dir",
-                        property(lambda self: tmp_path / "dl"))
+    # 0.2.105: download_dir derives from app_data_dir (XDG-first), so the tmp
+    # XDG root isolates update downloads with no fixture patching needed.
     p = tmp_path / "forge.toml"
     p.write_text(
         '[project]\nname="PE"\nslug="pet"\nversion="1.0.0"\n'
