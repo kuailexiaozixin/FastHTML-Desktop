@@ -292,6 +292,65 @@ def test_copy_file_onto_a_directory_is_refused(app):
     assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
 
 
+# --- copy overwrite (0.2.90): explicit, never silent --------------------------------
+
+def test_copy_onto_existing_file_without_overwrite_is_refused(app, settings):
+    """0.2.90 tightened this: the pre-0.2.90 silent copy2 overwrite is gone."""
+    _call(app, "fs.writeText", {"path": "dst.txt", "text": "ORIGINAL"})
+    _call(app, "fs.writeText", {"path": "src.txt", "text": "NEW"})
+    res = _call(app, "fs.copy", {"from": "src.txt", "to": "dst.txt"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "overwrite=true" in res["error"]["message"], res["error"]
+    assert (settings.app_data_dir / "dst.txt").read_text(encoding="utf-8") == "ORIGINAL"
+
+
+def test_copy_with_overwrite_true_replaces_the_file(app, settings):
+    _call(app, "fs.writeText", {"path": "dst.txt", "text": "ORIGINAL"})
+    _call(app, "fs.writeText", {"path": "src.txt", "text": "NEW"})
+    res = _call(app, "fs.copy", {"from": "src.txt", "to": "dst.txt", "overwrite": True})
+    assert res["data"] == {"copied": True}, res
+    assert (settings.app_data_dir / "dst.txt").read_text(encoding="utf-8") == "NEW"
+
+
+def test_copy_overwrite_bad_type_is_invalid_params(app):
+    _call(app, "fs.writeText", {"path": "s.txt", "text": "x"})
+    res = _call(app, "fs.copy", {"from": "s.txt", "to": "d.txt", "overwrite": "yes"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "overwrite" in res["error"]["message"], res["error"]
+
+
+def test_copy_dir_with_overwrite_merges(app, settings):
+    """overwrite=true on dirs = merge: same-name files replaced, others kept."""
+    _call(app, "fs.writeText", {"path": "src-tree/shared.txt", "text": "NEW"})
+    _call(app, "fs.writeText", {"path": "src-tree/only-src.txt", "text": "S"})
+    _call(app, "fs.writeText", {"path": "dst-tree/shared.txt", "text": "OLD"})
+    _call(app, "fs.writeText", {"path": "dst-tree/only-dst.txt", "text": "D"})
+    res = _call(app, "fs.copy",
+                {"from": "src-tree", "to": "dst-tree", "overwrite": True})
+    assert res["data"] == {"copied": True}, res
+    root = settings.app_data_dir / "dst-tree"
+    assert (root / "shared.txt").read_text(encoding="utf-8") == "NEW"
+    assert (root / "only-src.txt").read_text(encoding="utf-8") == "S"
+    assert (root / "only-dst.txt").read_text(encoding="utf-8") == "D"
+
+
+def test_copy_dir_onto_existing_file_refused_even_with_overwrite(app):
+    _call(app, "fs.writeText", {"path": "d/f.txt", "text": "x"})
+    _call(app, "fs.writeText", {"path": "afile.txt", "text": "y"})
+    res = _call(app, "fs.copy",
+                {"from": "d", "to": "afile.txt", "overwrite": True})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
+def test_move_with_overwrite_true_is_refused_explicitly(app):
+    """move never overwrites — overwrite=true is refused, not silently ignored."""
+    _call(app, "fs.writeText", {"path": "a.txt", "text": "A"})
+    _call(app, "fs.writeText", {"path": "b.txt", "text": "B"})
+    res = _call(app, "fs.move", {"from": "a.txt", "to": "b.txt", "overwrite": True})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "不支持覆盖" in res["error"]["message"], res["error"]
+
+
 # --- gating --------------------------------------------------------------------------
 
 def test_plugin_is_gated_by_core_api(settings):

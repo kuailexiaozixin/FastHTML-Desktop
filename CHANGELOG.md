@@ -2,6 +2,26 @@
 
 # Changelog
 
+## 0.2.90 — `fs.copy` 显式覆盖（深化：覆盖必须明示，move 永远拒绝覆盖）（2026-12-12）
+
+**生态位深化**：0.2.85 的 copy 对已存在文件是静默覆盖（`copy2` 的默认）、
+对目录则拒绝——两种语义不一致且前者危险。本轮统一为**显式覆盖**模型：
+
+- `fs.copy {from, to, overwrite?}`：文件目标已存在时默认**拒绝**
+  （`INVALID_PARAMS` 点名 `overwrite=true`，目标原样保留）；
+  `overwrite: true` 才替换；目录目标已存在时 `overwrite: true` 合并
+  （同名文件替换、其余保留），无则拒绝；目录→已存在文件即使 overwrite
+  也拒绝（类型不符）；`overwrite` 非 bool 拒；
+- `fs.move` 保持永远拒绝覆盖，且 `overwrite: true` 被**显式拒绝**
+  （点名说明，不静默吞掉）——move 覆盖=删除再移动，不在本插件语义内。
+
+**测试**（`tests/test_filesystem_plugin.py` +6 条判据，RED→GREEN，变异自证）：
+无 overwrite 拷贝到已存在文件被拒且目标不变；`overwrite: true` 替换成功；
+坏 overwrite 类型拒；目录 overwrite 合并三向断言（替换/新增/保留）；
+目录拷到已存在文件即使 overwrite 也拒；move+overwrite=true 显式拒绝。
+
+全量：`1430 passed, 2 skipped`（0.2.89 基线）→ 加 6 条后 `1436 passed, 2 skipped`。
+
 ## 0.2.89 — 多窗口独立窗口状态（深化：每 label 一份几何，Tauri window-state 对标）（2026-12-12）
 
 **生态位深化**：Tauri 的 window-state 插件按窗口 label 各存一份状态；

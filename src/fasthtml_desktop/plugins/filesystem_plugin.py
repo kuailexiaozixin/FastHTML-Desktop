@@ -23,7 +23,7 @@ Commands (all paths confined — see ``_resolve``):
     fs.exists    {path}                  -> bool
     fs.mkdir     {path}                  -> {"created": true}
     fs.remove    {path, recursive?}      -> {"removed": bool}
-    fs.copy      {from, to}              -> {"copied": true}        (0.2.85)
+    fs.copy      {from, to, overwrite?}  -> {"copied": true}        (0.2.85; overwrite 0.2.90)
     fs.move      {from, to}              -> {"moved": true}
     fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs"}
     fs.watch     {path, recursive?, debounceMs?} -> {"watchId"}   (0.2.80; debounce 0.2.83)
@@ -268,29 +268,59 @@ class FilesystemPlugin(Plugin):
         return src, dst
 
     def _copy(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        """Copy a file (metadata preserved) or a directory tree (dest must not exist)."""
+        """Copy a file (metadata preserved) or a directory tree.
+
+        0.2.90: overwriting is now EXPLICIT. ``overwrite: true`` is required
+        to replace an existing file (or merge into an existing directory);
+        without it an existing target is refused with both sides intact —
+        the pre-0.2.90 silent file overwrite is gone.
+        """
         import shutil
 
+        overwrite = kwargs.get("overwrite", False)
+        if not isinstance(overwrite, bool):
+            raise BridgeError("INVALID_PARAMS", f"overwrite 必须是布尔值，得到 {overwrite!r}")
         src, dst = self._copy_move_paths(kwargs, args)
         if src.is_dir():
             if dst.exists():
-                raise BridgeError(
-                    "INVALID_PARAMS",
-                    f"目标目录已存在，拒绝递归拷贝覆盖：{dst}（请换一个新目标名）",
-                )
+                if not overwrite:
+                    raise BridgeError(
+                        "INVALID_PARAMS",
+                        f"目标目录已存在，拒绝递归拷贝覆盖：{dst}（请换一个新目标名，或传 overwrite=true 合并）",
+                    )
+                if not dst.is_dir():
+                    raise BridgeError(
+                        "INVALID_PARAMS", f"目标是文件，源是目录，拒绝拷贝：{dst}")
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+                return {"copied": True}
             shutil.copytree(src, dst)
             return {"copied": True}
         if dst.is_dir():
             raise BridgeError("INVALID_PARAMS", f"目标是目录，源是文件：{dst}")
+        if dst.exists() and not overwrite:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"目标文件已存在，拒绝覆盖：{dst}（覆盖请传 overwrite=true）",
+            )
         self._require_inside(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         return {"copied": True}
 
     def _move(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        """Move a file or directory; refuses to overwrite any existing target."""
+        """Move a file or directory; refuses to overwrite any existing target.
+
+        0.2.90: ``overwrite: true`` is refused explicitly — move-overwrite is
+        delete-then-move in disguise; delete the target first if that is
+        really what you meant.
+        """
         import shutil
 
+        if kwargs.get("overwrite") is True:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                "fs.move 不支持覆盖：目标已存在时拒绝移动（请先 fs.remove 目标，或换目标名）",
+            )
         src, dst = self._copy_move_paths(kwargs, args)
         if dst.exists():
             raise BridgeError(
