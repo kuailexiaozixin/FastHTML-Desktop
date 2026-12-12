@@ -53,7 +53,7 @@ def _watcher(app, watch_id=1):
 # --- watch lifecycle ---------------------------------------------------------------------
 
 def test_watch_starts_and_lists(app, settings):
-    res = _call(app, "fs.watch", {"path": "."})
+    res = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})
     assert res["ok"], res
     watch_id = res["data"]["watchId"]
     listing = _call(app, "fs.watchers")["data"]
@@ -63,13 +63,13 @@ def test_watch_starts_and_lists(app, settings):
 
 
 def test_watch_ids_increase(app):
-    a = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
-    b = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    a = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
+    b = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     assert b == a + 1
 
 
 def test_unwatch_removes(app):
-    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     assert _call(app, "fs.unwatch", {"watchId": wid})["data"] == {"removed": True}
     assert _call(app, "fs.unwatch", {"watchId": wid})["data"] == {"removed": False}
     assert _call(app, "fs.watchers")["data"] == []
@@ -81,8 +81,8 @@ def test_unwatch_bad_id_is_invalid_params(app):
 
 
 def test_closing_stops_all_watchers(app):
-    _call(app, "fs.watch", {"path": "."})
-    _call(app, "fs.watch", {"path": "."})
+    _call(app, "fs.watch", {"path": ".", "debounceMs": 0})
+    _call(app, "fs.watch", {"path": ".", "debounceMs": 0})
     plugin = app.plugins[0]
     stops = [w.stop for w in plugin._watchers.values()]
     plugin.on_event("closing")
@@ -93,7 +93,7 @@ def test_closing_stops_all_watchers(app):
 # --- scan diffs (deterministic) -------------------------------------------------------------
 
 def test_scan_detects_added_file(app, settings):
-    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     watcher = _watcher(app, wid)
     assert app.plugins[0]._scan_once(watcher) is None      # nothing changed yet
     (settings.app_data_dir / "new.txt").write_text("hi", encoding="utf-8")
@@ -107,7 +107,7 @@ def test_scan_detects_added_file(app, settings):
 def test_scan_detects_modified_and_removed(app, settings):
     target = settings.app_data_dir / "f.txt"
     target.write_text("one", encoding="utf-8")
-    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     watcher = _watcher(app, wid)
     target.write_text("one-but-longer", encoding="utf-8")
     payload = app.plugins[0]._scan_once(watcher)
@@ -118,7 +118,7 @@ def test_scan_detects_modified_and_removed(app, settings):
 
 
 def test_flat_watch_ignores_nested_changes(app, settings):
-    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     watcher = _watcher(app, wid)
     sub = settings.app_data_dir / "sub"
     sub.mkdir()
@@ -129,7 +129,7 @@ def test_flat_watch_ignores_nested_changes(app, settings):
 
 
 def test_recursive_watch_sees_nested_changes(app, settings):
-    wid = _call(app, "fs.watch", {"path": ".", "recursive": True})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "recursive": True, "debounceMs": 0})["data"]["watchId"]
     watcher = _watcher(app, wid)
     sub = settings.app_data_dir / "sub"
     sub.mkdir()
@@ -175,9 +175,73 @@ def test_polling_thread_emits_fs_changed(app, settings, monkeypatch):
         fired.set()
 
     monkeypatch.setattr(app.bridge, "emit", _record)
-    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
     (settings.app_data_dir / "watched-new.txt").write_text("x", encoding="utf-8")
     assert fired.wait(timeout=5.0), "the polling thread never emitted fs.changed"
     event, data = emitted[0]
     assert event == "fs.changed"
     assert data["watchId"] == wid and "watched-new.txt" in data["added"], data
+
+
+# --- debounce (0.2.83): changes coalesce until the tree is quiet -----------------------------
+
+def test_default_debounce_defers_until_quiet(app, settings):
+    """Default 500ms: first sighting arms the window; emission at quiet+ε."""
+    plugin = app.plugins[0]
+    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]   # default 500ms
+    watcher = _watcher(app, wid)
+    (settings.app_data_dir / "later.txt").write_text("x", encoding="utf-8")
+    assert plugin._scan_once(watcher, now=100.0) is None        # arms pending
+    assert plugin._scan_once(watcher, now=100.3) is None        # still quiet-window
+    payload = plugin._scan_once(watcher, now=100.6)             # quiet reached
+    assert payload is not None and payload["added"] == ["later.txt"], payload
+    assert watcher.pending_since is None
+
+
+def test_debounce_coalesces_changes_across_polls(app, settings):
+    """Two changes inside one window merge into ONE payload."""
+    plugin = app.plugins[0]
+    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    watcher = _watcher(app, wid)
+    (settings.app_data_dir / "a.txt").write_text("a", encoding="utf-8")
+    assert plugin._scan_once(watcher, now=10.0) is None
+    (settings.app_data_dir / "b.txt").write_text("b", encoding="utf-8")
+    assert plugin._scan_once(watcher, now=10.3) is None        # still pending
+    payload = plugin._scan_once(watcher, now=10.6)
+    assert payload is not None
+    assert set(payload["added"]) == {"a.txt", "b.txt"}, payload
+
+
+def test_debounce_revert_cancels_the_pending_event(app, settings):
+    """A tree that returns to its snapshot inside the window emits nothing."""
+    plugin = app.plugins[0]
+    wid = _call(app, "fs.watch", {"path": "."})["data"]["watchId"]
+    watcher = _watcher(app, wid)
+    victim = settings.app_data_dir / "temp.txt"
+    victim.write_text("x", encoding="utf-8")
+    assert plugin._scan_once(watcher, now=20.0) is None
+    victim.unlink()                                             # revert
+    assert plugin._scan_once(watcher, now=21.0) is None         # quiet, but net-zero
+    assert watcher.pending_since is None
+
+
+def test_zero_debounce_emits_immediately(app, settings):
+    plugin = app.plugins[0]
+    wid = _call(app, "fs.watch", {"path": ".", "debounceMs": 0})["data"]["watchId"]
+    watcher = _watcher(app, wid)
+    (settings.app_data_dir / "now.txt").write_text("x", encoding="utf-8")
+    payload = plugin._scan_once(watcher, now=30.0)
+    assert payload is not None and payload["added"] == ["now.txt"], payload
+
+
+@pytest.mark.parametrize("bad", [-1, 5001, "soon", True])
+def test_bad_debounce_ms_is_invalid_params(app, bad):
+    res = _call(app, "fs.watch", {"path": ".", "debounceMs": bad})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (bad, res)
+    assert "debounceMs" in res["error"]["message"], res["error"]
+
+
+def test_debounce_max_boundary_is_accepted(app):
+    res = _call(app, "fs.watch", {"path": ".", "debounceMs": 5000})
+    assert res["ok"], res
+    assert app.plugins[0]._watchers[res["data"]["watchId"]].quiet_s == 5.0

@@ -24,7 +24,7 @@ Commands (all paths confined — see ``_resolve``):
     fs.mkdir     {path}                  -> {"created": true}
     fs.remove    {path, recursive?}      -> {"removed": bool}
     fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs"}
-    fs.watch     {path, recursive?}      -> {"watchId"}   (0.2.80)
+    fs.watch     {path, recursive?, debounceMs?} -> {"watchId"}   (0.2.80; debounce 0.2.83)
     fs.unwatch   {watchId}               -> {"removed": bool}
     fs.watchers                            -> [{watchId, path, recursive}]
     fs.capability                      -> {"available", "roots"}
@@ -67,12 +67,18 @@ _POLL_INTERVAL_S = 0.25
 class _Watcher:
     """One polling watcher (managed by ``FilesystemPlugin``)."""
 
-    def __init__(self, watch_id: int, root: Path, recursive: bool) -> None:
+    def __init__(self, watch_id: int, root: Path, recursive: bool,
+                 quiet_s: float = 0.5) -> None:
         self.watch_id = watch_id
         self.root = root
         self.recursive = recursive
         self.snapshot: dict[str, tuple[bool, int, int]] = {}
         self.stop = threading.Event()
+        # 0.2.83: debounce — changes coalesce until the tree is quiet for
+        # quiet_s seconds. `pending_since` is the monotonic time of the first
+        # un-emitted change, or None when nothing is pending.
+        self.quiet_s = quiet_s
+        self.pending_since: float | None = None
 
 
 class FilesystemPlugin(Plugin):
@@ -287,16 +293,32 @@ class FilesystemPlugin(Plugin):
                 _record(child)
         return result
 
-    def _scan_once(self, watcher: _Watcher) -> dict[str, Any] | None:
-        """Poll once; on change, update the snapshot and return the event payload."""
+    def _scan_once(self, watcher: _Watcher, now: float | None = None) -> dict[str, Any] | None:
+        """Poll once; on a settled change, advance the snapshot and return the payload.
+
+        0.2.83 debounce: a change does not emit immediately — it arms
+        ``pending_since`` and the diff keeps accumulating against the last
+        EMITTED snapshot until the tree is quiet for ``watcher.quiet_s``.
+        A tree that reverts to the snapshot inside the window emits nothing.
+        ``now`` is injectable for deterministic tests (monotonic otherwise).
+        """
+        import time as _time
+
         fresh = self._snapshot(watcher.root, watcher.recursive)
         old = watcher.snapshot
         if fresh == old:
+            watcher.pending_since = None      # reverted (or never changed)
             return None
+        moment = _time.monotonic() if now is None else now
+        if watcher.pending_since is None:
+            watcher.pending_since = moment
+        if watcher.quiet_s > 0 and (moment - watcher.pending_since) < watcher.quiet_s:
+            return None                       # still inside the quiet window
         added = sorted(set(fresh) - set(old))
         removed = sorted(set(old) - set(fresh))
         modified = sorted(k for k in fresh.keys() & old.keys() if fresh[k] != old[k])
         watcher.snapshot = fresh
+        watcher.pending_since = None
         if not (added or removed or modified):   # pragma: no cover - fresh != old implies a diff
             return None
         return {
@@ -324,11 +346,18 @@ class FilesystemPlugin(Plugin):
         recursive = kwargs.get("recursive", args[1] if len(args) > 1 else False)
         if not isinstance(recursive, bool):
             raise BridgeError("INVALID_PARAMS", f"recursive 必须是布尔值，得到 {recursive!r}")
+        # 0.2.83: debounce window in milliseconds (0 = emit on first sight).
+        debounce_ms = kwargs.get("debounceMs", 500)
+        if isinstance(debounce_ms, bool) or not isinstance(debounce_ms, (int, float)):
+            raise BridgeError("INVALID_PARAMS", f"debounceMs 必须是数字，得到 {debounce_ms!r}")
+        if not (0 <= float(debounce_ms) <= 5000):
+            raise BridgeError(
+                "INVALID_PARAMS", f"debounceMs 必须在 [0, 5000] 内，得到 {debounce_ms!r}")
         if not path.exists():
             raise BridgeError("NOT_FOUND", f"路径不存在：{path}")
         if not path.is_dir():
             raise BridgeError("INVALID_PARAMS", f"watch 只支持目录，得到文件：{path}")
-        watcher = _Watcher(0, path, recursive)
+        watcher = _Watcher(0, path, recursive, quiet_s=float(debounce_ms) / 1000.0)
         watcher.snapshot = self._snapshot(path, recursive)
         with self._watch_lock:
             watcher.watch_id = self._next_watch_id

@@ -2,6 +2,27 @@
 
 # Changelog
 
+## 0.2.83 — `fs.watch` 防抖合并（深化：静默窗口内多次变更合为一次事件）（2026-12-12）
+
+**生态位深化**：轮询监听下，一次保存可能触发多次中间态事件（写一半、
+临时文件、rename），事件风暴会淹没 JS 侧。本轮加防抖：变更先进入
+pending，对已发射快照的 diff 持续累积，直到树安静满 `debounceMs`
+（默认 500ms，上限 5000，0 = 立即）才发一次合并事件。窗口内回退到
+快照状态则**什么都不发**（净零变更不是事件）。
+
+**改动**（`plugins/filesystem_plugin.py` 扩展）：
+- `fs.watch {path, recursive?, debounceMs?}`（类型/范围在边界校验）；
+- `_scan_once` 加防抖状态机（`pending_since` + 可注入时钟 `now` 参数，
+  测试确定性缝）；快照只在发射时推进，diff 天然累积；
+- emit 失败不推进快照也不清 pending 的保守语义未变。
+
+**测试**（`tests/test_filesystem_watch.py` +9 条防抖判据，RED→GREEN，变异自证）：
+默认防抖在 t/t+0.3 不发、t+0.6 发；窗口内两次变更合并为一条含两者的 payload；
+回退取消（净零无事件且 pending 清空）；`debounceMs=0` 立即发（既有 scan
+判据迁移至此模式，diff 逻辑不变）；坏 debounceMs 四形态拒；上限边界接受。
+
+全量：`1355 passed, 2 skipped`（0.2.82 基线）→ 加 9 条后 `1364 passed, 2 skipped`。
+
 ## 0.2.82 — 更新器渠道（深化：stable/beta/nightly 发布流）（2026-12-12）
 
 **生态位深化**：Tauri updater 支持 channels（stable/beta…）。此前只有单一
