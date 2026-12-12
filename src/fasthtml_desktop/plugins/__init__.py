@@ -21,10 +21,11 @@ from __future__ import annotations
 from .clipboard_plugin import ClipboardPlugin
 from .desktop_entry_plugin import DesktopEntryPlugin
 from .http_plugin import HttpPlugin
+from .icon_plugin import IconPlugin
 from .notification_plugin import NotificationPlugin
 from .shortcut_plugin import ShortcutPlugin
 from .signing_plugin import SigningPlugin
 from .sqlite_plugin import SqlitePlugin
 
-__all__ = ["ClipboardPlugin", "DesktopEntryPlugin", "HttpPlugin",
+__all__ = ["ClipboardPlugin", "DesktopEntryPlugin", "HttpPlugin", "IconPlugin",
            "NotificationPlugin", "ShortcutPlugin", "SigningPlugin", "SqlitePlugin"]

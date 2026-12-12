@@ -2,6 +2,33 @@
 
 # Changelog
 
+## 0.2.71 — 第八个官方插件 `IconPlugin`（"任意功能都插件化"的图标面）（2026-12-12）
+
+**顶层规则延续**：图标生成器（`commands/icon.py` 的 `generate_icons`）此前只能从
+CLI（`forge icon`）调用——想做「设置页里重新生成图标」的应用要 shell out
+或自己穿一层业务方法。本轮同一生成器暴露为桥面插件（生成器本身零改动）。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/icon_plugin.py`）：
+- `icon.capability` / `icon.generate {source, output?}` → `{generated: [...]}`；
+- **PIL 懒加载探测**：生成器模块顶层 import PIL，故探测即导入；
+  缺 Pillow 时 `available: False` 且 `generate` 拒绝点名安装命令——绝不
+  在应用启动期 import 崩（0.2.59 的诚实能力纪律复用）；
+- **输出限定项目根内**：`output` 默认 settings.asset_dir，显式给出路径
+  必须解析在项目根（config 目录）内——越界（`../escape`、根外绝对路径）
+  在触碰任何文件之前拒绝，桥面不能变成任意写原语；
+- 生成器失败（源缺失/非正方形/<512/不可读）→ `INVALID_PARAMS` 带生成器
+  自己的消息（点名尺寸等）；
+- 门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_icon_plugin.py` 22 条判据，RED→GREEN，变异自证）：
+真生成三文件（logo.png/.ico/.icns）且默认落在 asset_dir；显式输出与相对
+输出都落对位置；**越界输出拒绝且不创建任何文件**；路径穿越拒；
+非正方形/太小/源缺失/不可读各拒且消息点名原因；坏 source/output 类型参数化拒；
+capability 两态；**缺 Pillow 可诊断**（fake 后端：capability false、generate
+点名安装）；门控三态；生成器本身未改动（委托断言）。
+
+全量：`1140 passed, 2 skipped`（0.2.70 基线）→ 加 22 条后 `1162 passed, 2 skipped`。
+
 ## 0.2.70 — 第七个官方插件 `SigningPlugin`（"任意功能都插件化"的签名面）（2026-12-12）
 
 **顶层规则延续**：签名原语（`update/signing.py`，0.2.54）此前只能从 Python
