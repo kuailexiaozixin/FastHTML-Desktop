@@ -2,6 +2,39 @@
 
 # Changelog
 
+## 0.2.69 — 第六个官方插件 `HttpPlugin`（生态深化：出站 HTTP 能力，scope 守卫）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `http`（`tauri-plugin-http`）让 JS 直接发 HTTP 请求；
+此前本框架的 JS **没有任何出站请求能力**，应用要调自家后端只能手写一层
+Python 往返。本轮补上，纯标准库（`urllib`），且 **scope 守卫**——这是
+Tauri 的自家立场（能力必须按来源显式授予）。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/http_plugin.py`）：
+- `http.request {method, url, headers?, body?, timeoutS?}` → `{status, headers, body}`；
+  `http.capability` → `{available, transport, scope, scoped}`；
+- **默认拒绝**：未配置 scope 时**全部拒绝**（消息点名修法），与 Tauri 的
+  opt-in-per-origin 立场一致；
+- **scope 前缀匹配边界感知**：`https://api.example.com` 匹配
+  `https://api.example.com/v1`，但**不匹配** `https://api.example.com.evil.com`
+  （经典前缀-后缀攻击）；scheme/host 大小写不敏感，path 敏感；
+- 校验在传输前：method ∈ 标准动词集合、url 为带 host 的绝对 http/https、
+  body 为 str/bytes/null、headers 为 str→str、timeoutS 数字且 ∈ (0, 30]；
+- **4xx/5xx 是响应不是异常**（返回 status/body）；只有传输失败（DNS/超时/重置）
+  才是 `HTTP_FAILED`；
+- opener 可注入（测试全程不联网）；
+- 门控三态同 0.2.41/0.2.52（`[]` 隐藏 / `["http"]` 只放行 / 窗口收窄挡住）。
+
+**测试**（`tests/test_http_plugin.py` 34 条判据，RED→GREEN，变异自证）：
+GET 往返（status/headers/body + 请求 method/url/timeout 断言）、POST body 字节
++ header、自定义 timeout、404 返回响应非异常、DNS 失败折叠为 `HTTP_FAILED`；
+**无 scope 拒绝一切且 opener 零调用**、越界拒绝零调用、前缀-后缀攻击拒、
+边界变体（裸域/斜杠/查询/锚点/大小写）全放行、子路径 scope 精确匹配；
+坏 method（4 参数化）/坏 url（6 参数化）/坏 body/坏 headers（3 形态）/坏 timeout
+（5 参数化）各拒且 opener 零调用；method 大小写不敏感；capability 两态；
+门控三态；包导出。
+
+全量：`1086 passed, 2 skipped`（0.2.68 基线）→ 加 34 条后 `1120 passed, 2 skipped`。
+
 ## 0.2.68 — SDUI 原语集插件化（"任意功能都插件化"的第八站：最后一处并行注册表归一）（2026-12-12）
 
 **顶层规则收尾**：SDUI 的 40 个原语类此前只是 `sdui.py` 里的类定义——没有
