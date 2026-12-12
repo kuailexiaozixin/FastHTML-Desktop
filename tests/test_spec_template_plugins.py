@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from fasthtml_desktop.pkg import spec as spec_mod
+from fasthtml_desktop.pkg.preflight import packaging_hidden_imports
 from fasthtml_desktop.pkg.spec_template_plugin import (
     DefaultSpecTemplate,
     SpecContext,
@@ -74,7 +75,7 @@ def _ctx(settings, tmp_path, system=None, icon=None):
         settings=settings, root=tmp_path,
         entry=tmp_path / "build" / "cache" / "forge_entry.py",
         datas=[(str(settings.config_path), ".")],
-        hidden=list(settings.python.modules),
+        hidden=packaging_hidden_imports(tmp_path, settings),
         system=system or platform.system(),
         icon=icon or Path("icon.png"),
         console=True,

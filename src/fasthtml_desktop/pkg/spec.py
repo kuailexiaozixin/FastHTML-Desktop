@@ -56,6 +56,12 @@ def create_spec(root: Path, settings: Settings, console: bool, template: str | N
     # js and the platform backends (hand-adding it is explicitly discouraged).
     hidden = list(settings.python.modules)
 
+    # 0.2.140: hidden imports are not just the declared business modules.
+    # Run the static preflight (framework lazy optional-extras + project
+    # sources) so the frozen app stops failing on pynput/cryptography/etc.
+    from .preflight import packaging_hidden_imports
+    hidden = packaging_hidden_imports(root, settings)
+
     from .spec_template_plugin import SpecContext, find_spec_template
 
     chosen = template

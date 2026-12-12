@@ -23,6 +23,7 @@ Whoever consumes this can pass it straight to
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
@@ -48,6 +49,12 @@ _OPTIONAL_EXTRA_ROOTS = (
 )
 
 _SOURCE_SUFFIXES = (".py",)
+
+
+#: Roots that must NEVER be declared as hidden imports: `webview` has its own
+#: PyInstaller hook (pywebview skill rule), and `fasthtml` is collected
+#: explicitly by the default spec (`collect_submodules('fasthtml')`).
+_HIDDEN_EXCLUDED_ROOTS = frozenset({"webview", "pywebview", "fasthtml"})
 
 
 def _module_root(node: ast.AST) -> Optional[str]:
@@ -116,6 +123,56 @@ def collect_hidden_imports(
 
     modules = {module for module in modules if module}
     return sorted(modules)
+
+
+def packaging_hidden_imports(
+    root: Path,
+    settings: Any,
+    extra_files: Optional[Iterable[Path]] = None,
+) -> list[str]:
+    """Return hidden imports **for the spec**, with PyInstaller-filtering.
+
+    Differences from :func:`collect_hidden_imports` (diagnostic list):
+      * stdlib roots are dropped (PyInstaller never needs them declared);
+      * ``webview``/``pywebview`` are excluded (pywebview ships its own hook);
+      * ``fasthtml`` is excluded (the default spec already runs
+        ``collect_submodules('fasthtml')``);
+      * the project tree is scanned for local/business roots (``api``, ``gui``)
+        in addition to the framework's own lazy optional-extras imports.
+    """
+    root = Path(root)
+    modules = {module.strip() for module in getattr(settings.python, "modules", ())
+               if isinstance(module, str) and module.strip()}
+
+    # The framework itself is packaged from this repo, so scan it for roots
+    # that are invisible to an entry-only smoke (pynput/pystray/cryptography).
+    framework_root = Path(__file__).resolve().parents[2]
+    if framework_root.is_dir():
+        for source in framework_root.rglob("*.py"):
+            modules.update(_imports_in_file(source))
+
+    # The user's project tree: root-level and src/ only — never tests or the
+    # framework itself's tests (a test import is not a runtime dependency).
+    scan_files = [Path(f) for f in (extra_files or [])]
+    scan_files.extend(root.glob("*.py"))
+    scan_files.extend((root / "src").glob("*.py"))
+    for source in scan_files:
+        modules.update(_imports_in_file(source))
+
+    stdlib = getattr(sys, "stdlib_module_names", frozenset())
+    result: set[str] = set()
+    for module in modules:
+        if not module:
+            continue
+        top = module.split(".")[0]
+        if top in stdlib:
+            continue
+        if module in _HIDDEN_EXCLUDED_ROOTS or top in _HIDDEN_EXCLUDED_ROOTS:
+            continue
+        # Keep declared business modules spelled as ``api.api`` (PyInstaller
+        # needs the module, not just its root); scanned roots stay as roots.
+        result.add(module)
+    return sorted(result)
 
 
 def format_hidden_imports(modules: Iterable[str]) -> str:

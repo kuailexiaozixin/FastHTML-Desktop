@@ -3483,3 +3483,32 @@ CDN 的既有提示）。
 全量：`1744 → 1749 passed, 2 skipped`。
 
 ## 0.2.138
+## 0.2.140 — `create_spec` 接入 hidden-import 预体检（pynput/cryptography 等不再漏）（2026-12-13）
+
+**缺陷修复（0.2.139 的接线下一步）**：`pkg/preflight.py` 只是诊断模块，并未真正
+影响 spec——生成的 `hiddenimports` 仍然只有业务模块。函数内懒加载的可选依赖
+（`pynput`/`pystray`/`cryptography`/`fastmcp` 等）在冻结应用运行时才会
+`ModuleNotFoundError`（且 pywebview 明确不得手加，因它自带 hook）。本轮把
+预体检结果接进 `SpecContext(hidden=...)`。
+
+**改动**：
+- `spec.create_spec()` 现在用 `packaging_hidden_imports()` 计算 hidden，
+  不再只取 `settings.python.modules`；
+- `preflight.packaging_hidden_imports()` 增加 PyInstaller 过滤规则：
+  - 丢弃 stdlib roots（PyInstaller 不需要显式声明）；
+  - **排除 `webview`/`pywebview`**（pywebview 自带 PyInstaller hook）；
+  - **排除 `fasthtml`**（默认 spec 已 `collect_submodules('fasthtml')`）；
+  - 业务名保留完整点号（`api.api` 不拆成 `api`）；
+  - 扫描框架自身源码与项目 `root/*.py` + `src/*.py`（不扫 tests）。
+
+**测试**（`test_packaging_skill_rules.py` +1，`test_spec_template_plugins.py`
+golden/上下文同步，RED→GREEN，变异自证）：spec hidden 含 `pynput`、
+`cryptography`、`api.api`，且**不含 `pywebview`/`webview`**。变异自证：
+把 `create_spec` 旁路回业务模块 → hidden 缺 extras 判据红；恢复后零残留。
+
+**浏览器前后验证**：本轮改打包 spec 生成，UI 面不涉及；用同一应用实例前后各跑一次
+浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML CDN 的既有提示）。
+
+全量：`1749 → 1750 passed, 2 skipped`。
+
+## 0.2.139

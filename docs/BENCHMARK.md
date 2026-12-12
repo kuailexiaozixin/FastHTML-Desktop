@@ -116,6 +116,16 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.140（2026-12-13）— `create_spec` 接入 hidden-import 预体检
+
+**0.2.139 接线下一步**：`pkg/preflight.py` 只是诊断模块，并未真正影响 spec——
+隐藏导入仍只有业务模块。本轮把预体检结果接进 spec hidden：
+`packaging_hidden_imports()` 丢弃 stdlib、排除 `webview/pywebview/fasthtml`、
+保留业务名完整点号，扫描框架懒导入与项目源码。
+
+**判据**：`test_packaging_skill_rules.py +1` + spec golden 同步。
+**差距变化**：`gap_open=0`；打包运行时 ModuleNotFoundError 风险下降。
+
 ### 0.2.139（2026-12-13）— 打包前隐藏导入体检 `pkg/preflight`
 
 **按 pyinstaller 铁律 #5**：函数内懒加载（pynput/pystray/cryptography/fastmcp）

@@ -55,6 +55,22 @@ def test_spec_does_not_hand_add_webview(pack_project):
     assert "hiddenimports=['webview'" not in text
 
 
+def test_spec_hidden_includes_preflight_extras_but_not_webview(pack_project):
+    """0.2.140: the preflight must actually reach the spec.
+
+    Optional extras imported only inside plugin functions (pynput/cryptography)
+    MUST be declared as hidden imports; pywebview must NOT be hand-added
+    because it ships its own PyInstaller hook.
+    """
+    spec = create_spec(pack_project.project_root, pack_project, console=False)
+    text = spec.read_text(encoding="utf-8")
+    assert "'pynput'" in text, text
+    assert "'cryptography'" in text, text
+    assert "'api.api'" in text, text
+    assert "'pywebview'" not in text, text
+    assert "'webview'" not in text, text
+
+
 def test_default_spec_disables_upx(pack_project):
     """pyinstaller skill iron rule: NO UPX (false-positive AV magnet).
 
