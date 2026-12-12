@@ -8,7 +8,7 @@ Commands (``shortcut.*``):
     shortcut.capability                -> {"available", "backend"}
     shortcut.register {hotkey, event}  -> {"registered": canonical}
     shortcut.unregister {hotkey}       -> {"unregistered": bool}
-    shortcut.list                      -> {"registered": [...]}
+    shortcut.list                      -> {"registered": [...], "entries": [{hotkey, event}, ...]}
 
 Firing a hotkey emits ``event`` with ``{"hotkey": canonical}`` through the
 bridge to the PRIMARY window (a hotkey is an app-level concern).
@@ -136,10 +136,12 @@ def test_register_list_unregister_round_trip(app):
     reg = _call(app, "shortcut.register", {"hotkey": "<ctrl>+<alt>+p", "event": "app.capture"})
     assert reg["ok"] and reg["data"]["registered"] == "alt+ctrl+p", reg
     lst = _call(app, "shortcut.list")
-    assert lst["data"] == {"registered": ["alt+ctrl+p"]}, lst
+    # 0.2.116: entries[] carries the bound event; `registered` is unchanged.
+    assert lst["data"] == {"registered": ["alt+ctrl+p"],
+                           "entries": [{"hotkey": "alt+ctrl+p", "event": "app.capture"}]}, lst
     un = _call(app, "shortcut.unregister", {"hotkey": "ctrl+alt+p"})
     assert un["ok"] and un["data"] == {"unregistered": True}, un
-    assert _call(app, "shortcut.list")["data"] == {"registered": []}
+    assert _call(app, "shortcut.list")["data"] == {"registered": [], "entries": []}
 
 
 @needs_pynput
@@ -369,6 +371,49 @@ def test_plugin_is_gated_by_core_api(settings):
     app = Application(settings, plugins=[ShortcutPlugin()], core_api=[])
     res = app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+p", "event": "x"})
     assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+@needs_pynput
+def test_list_entries_carry_each_hotkeys_event(app):
+    """0.2.116: entries[] binds every chord to the event it fires (sorted)."""
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    _call(app, "shortcut.register", {"hotkey": "ctrl+shift+k", "event": "app.kill"})
+    data = _call(app, "shortcut.list")["data"]
+    assert data["registered"] == ["alt+ctrl+p", "ctrl+shift+k"], data
+    assert data["entries"] == [
+        {"hotkey": "alt+ctrl+p", "event": "app.capture"},
+        {"hotkey": "ctrl+shift+k", "event": "app.kill"},
+    ], data
+
+
+@needs_pynput
+def test_list_entries_track_unregister(app):
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    _call(app, "shortcut.unregister", {"hotkey": "ctrl+alt+p"})
+    data = _call(app, "shortcut.list")["data"]
+    assert data == {"registered": [], "entries": []}, data
+
+
+@needs_pynput
+def test_list_entries_never_report_a_phantom_after_a_refused_register(app):
+    """0.2.115's no-phantom rule, read from the entries angle: a chord the OS
+    refused must not appear in entries either."""
+    # register a second chord under a backend that will refuse the real one:
+    # use the conflict backend injected via _probe patching on the plugin.
+    plugin = app.plugins[0]
+
+    class _RefusingBackend(_RecordingBackend):
+        def start(self):
+            raise OSError("taken")
+
+    original_probe = sc_mod.ShortcutPlugin._probe
+    try:
+        sc_mod.ShortcutPlugin._probe = staticmethod(lambda: _RefusingBackend)
+        res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+q", "event": "x"})
+        assert res["ok"] is False and res["error"]["code"] == "SHORTCUT_CONFLICT", res
+    finally:
+        sc_mod.ShortcutPlugin._probe = original_probe
+    assert _call(app, "shortcut.list")["data"]["entries"] == []
 
 
 def test_plugin_granted_by_core_api(settings, monkeypatch):

@@ -2852,3 +2852,21 @@ Linux 点击回报 id（argv 含 `--wait` 与 `-A id=label`）；关闭回报 nu
 全量：`1597 passed, 2 skipped`（0.2.114 基线）→ 加 4 条后 `1601 passed, 2 skipped`。
 
 ## 0.2.114
+## 0.2.116 — `shortcut.list` 条目带事件名（深化：读面能回答「哪个热键触发什么」）（2026-12-12）
+
+**生态位深化**：`shortcut.list` 此前只回规范名字符串列表——JS 侧无法得知
+某个组合键触发的是什么事件（事件名只在注册时给过一次，之后无从查询）。
+本轮加 `entries`（纯加法，`registered` 列表逐字节不变）：
+
+- `entries: [{hotkey, event}, ...]` 按组合排序，与 `registered` 同序；
+- 空注册表时 `entries == []`，与 `registered` 一致;
+- 0.2.115 的「无幻影」规则在 entries 面同样成立（被拒注册不出现）。
+
+**测试**（`tests/test_shortcut_plugin.py` +3 条判据并更新往返精确断言，
+RED→GREEN，变异自证）：
+双热键条目含各自事件名且顺序一致；注销后条目消失；冲突拒绝后的
+组合键不出现在 entries 里；既有往返判据改为断言完整双键形状。
+
+全量：`1601 passed, 2 skipped`（0.2.115 基线）→ 加 3 条后 `1604 passed, 2 skipped`。
+
+## 0.2.115

@@ -22,7 +22,7 @@ Commands:
     shortcut.capability                         -> {"available", "backend"}
     shortcut.register  {hotkey, event}          -> {"registered": hotkey}
     shortcut.unregister {hotkey}                -> {"unregistered": bool}
-    shortcut.list                                -> {"registered": [...]}
+    shortcut.list                                -> {"registered": [...], "entries": [{hotkey, event}, ...]}
 
 Firing a hotkey ``bridge.emit(event, {"hotkey": "<ctrl>+<alt>+<shift>+<p>"})`` to
 the PRIMARY window (the 0.2.49 multi-window default: a hotkey is an app-level
@@ -321,8 +321,18 @@ class ShortcutPlugin(Plugin):
         return {"unregistered": existed}
 
     def _list(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        # 0.2.116: entries[] carries each chord's bound event (the registered
+        # list alone could not say WHICH event a chord fires). The plain
+        # `registered` list is kept byte-identical for existing consumers.
         with self._lock:
-            return {"registered": sorted(self._registered)}
+            ordered = sorted(self._registered.items())
+            return {
+                "registered": [canonical for canonical, _ in ordered],
+                "entries": [
+                    {"hotkey": canonical, "event": entry["event"]}
+                    for canonical, entry in ordered
+                ],
+            }
 
     # --- pynput plumbing ------------------------------------------------------------------------------
 
