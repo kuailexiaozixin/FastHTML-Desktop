@@ -11,18 +11,16 @@ capability. This package is the framework's first official plugin set:
   sqlite3, with the path guard and parameterised-query discipline;
 * :class:`NotificationPlugin` (0.2.59) — ``notify.send/capability`` over
   subprocess to the OS's own notifier (toast / notify-send / osascript), with
-  an honest capability probe when the toolchain is missing.
-
-Each plugin here is an ordinary :class:`~fasthtml_desktop.Plugin` subclass that
-an app opts into with ``Application(..., plugins=[SqlitePlugin()])``. Being a
-plugin, it is gated by the same capability mechanism as the core API
-(0.2.41/0.2.44/0.2.52): ``core_api=["sql"]`` grants exactly that plugin and
-nothing else.
+  an honest capability probe when the toolchain is missing;
+* :class:`ShortcutPlugin` (0.2.60) — ``shortcut.register/unregister/list``
+  over the OPTIONAL ``pynput`` dependency (a cross-process keyboard hook cannot
+  be stdlib-only), same optional-extra contract as ``signing`` (0.2.54).
 """
 from __future__ import annotations
 
 from .clipboard_plugin import ClipboardPlugin
 from .notification_plugin import NotificationPlugin
+from .shortcut_plugin import ShortcutPlugin
 from .sqlite_plugin import SqlitePlugin
 
-__all__ = ["ClipboardPlugin", "NotificationPlugin", "SqlitePlugin"]
+__all__ = ["ClipboardPlugin", "NotificationPlugin", "ShortcutPlugin", "SqlitePlugin"]

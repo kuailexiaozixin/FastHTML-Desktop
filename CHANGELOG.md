@@ -2,6 +2,48 @@
 
 # Changelog
 
+## 0.2.60 — 第四个官方插件 `ShortcutPlugin`（全局快捷键；首个可选依赖的插件）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `global-shortcut` 让应用注册**系统级**热键
+（失焦也生效，如「截图」「召唤窗口」）。这是唯一**无法做到纯标准库**的插件：
+跨进程键盘钩子在三端都需要 OS 级监听。本框架按 0.2.54 `signing` 的
+**可选依赖契约**处理——`pip install 'fasthtml-desktop[shortcuts]'`
+（`pynput`，纯 Python over ctypes），核心安装体积不变。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/shortcut_plugin.py`）：
+- `shortcut.capability` / `register {hotkey, event}` / `unregister {hotkey}` /
+  `list` 四个命令；触发时经 `bridge.emit(event, {hotkey})` 发往**主窗口**
+  （热键是应用级关注点，非窗口级——0.2.49 的默认）；
+- **严格解析**：修饰键 + 普通键，未知修饰键**在错误里点名**（静默丢弃修饰键
+  是最糟的热键 bug：用户按了和弦、什么都没发生、应用还说不出为什么）；
+  接受 pynput 的尖括号拼写与朴素拼写两种写法；规范化名（修饰键排序+普通键
+  收尾）让 register/list/unregister 说同一个名字；
+- **重复注册拒绝**；注销未知热键是干净的 `false`；
+- **后端懒加载**：没装 pynput 的机器照样建应用，`capability` 如实报告
+  `false`，`register` 的报错**同时点名包名和 extra 名**（与 0.2.54 同口径）；
+- **缺失后端时先停掉活 listener 再拒绝**——钩子 built from 已消失的库，
+  留着只会往不可解析的代码里发回调（这条是判据抓出来的真实缺陷）；
+- listener 置 `daemon=True`（绝不阻塞退出）；`closing` 停监听（0.2.53 事件集
+  第三次被真实插件用上）；emit 路径不抛（0.2.30 教训）。
+
+**测试**（`tests/test_shortcut_plugin.py` 35 条判据，RED→GREEN，
+变异自证（同调用内完成）；**真机验证**：pynput 1.8.2 已安装，listener 真的
+被构造并启动）：
+解析 8 组（含别名/特殊键/4 种拒绝）、注册往返、**真的构造出 GlobalHotKeys
+且 daemon 置位**、注销后停监听、重复注册拒、closing 停监听/非 closing 不停、
+capability 上报、emit 不抛与转发、**后端缺失三态**（capability false、
+register 点名包名+extra、**后端消失时旧 listener 必须被停掉**）、坏 hotkey/
+坏 event 各拒、门控三态、四命令注册、**四插件从包导出且命名空间钉死**、
+**`pyproject.toml` 里真的声明了 `shortcuts` extra**（结构判据，防「文档说
+有、配置里没有」）。
+
+**过程如实记录**：本轮被自己的判据抓出**两处真实实现缺陷**——
+① `_TOKEN_RE` 不接受尖括号拼写（`<ctrl>+<alt>+p`）→ 入口统一 strip；
+② 后端消失时 `_require_backend()` 先于 `_rebuild()` 抛错，旧 listener 无人停 →
+改为「先停再拒」。两处均已修复并复跑全绿。
+
+全量：`924 passed, 2 skipped`（0.2.59 基线）→ 加 35 条后 `959 passed, 2 skipped`。
+
 ## 0.2.59 — 第三个官方插件 `NotificationPlugin`（生态深化：原生通知，零新依赖）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `notification` 是与 sql/clipboard 并列的第三个

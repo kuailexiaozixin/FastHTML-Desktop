@@ -1,0 +1,313 @@
+"""0.2.60 — the fourth official plugin: global hotkeys (Tauri global-shortcut).
+
+The first plugin on an OPTIONAL dependency: a real cross-process keyboard hook
+cannot be stdlib-only, so ``shortcut`` rides the same optional-extra contract
+as 0.2.54's ``signing`` (pynput, pure Python over ctypes).
+
+Commands (``shortcut.*``):
+    shortcut.capability                -> {"available", "backend"}
+    shortcut.register {hotkey, event}  -> {"registered": canonical}
+    shortcut.unregister {hotkey}       -> {"unregistered": bool}
+    shortcut.list                      -> {"registered": [...]}
+
+Firing a hotkey emits ``event`` with ``{"hotkey": canonical}`` through the
+bridge to the PRIMARY window (a hotkey is an app-level concern).
+
+Pinned by tests:
+  * strict parsing — an unknown modifier names itself in the error (a silently
+    dropped modifier is the worst hotkey bug: the user presses the chord and
+    nothing happens);
+  * canonical spelling (modifiers sorted, key last) so register/list/remove
+    all speak one name;
+  * duplicate registration refused; unregistering an unknown hotkey is False;
+  * the backend is imported LAZILY — a machine without pynput still builds the
+    app, and ``capability`` reports it honestly while ``register`` explains the
+    install command;
+  * the emit path never raises (0.2.30);
+  * gating rides the SAME core_api mechanism.
+
+No test presses a real key: the pynput listener is CONSTRUCTED (so the real
+library's mapping/Key surface is exercised against pynput 1.8.x), never driven.
+"""
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+
+from fasthtml_desktop import Application
+from fasthtml_desktop.plugins import ShortcutPlugin
+from fasthtml_desktop.plugins import shortcut_plugin as sc_mod
+from fasthtml_desktop.settings import Settings
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    p = tmp_path / "forge.toml"
+    p.write_text(
+        '[project]\nname="HK"\nslug="hkt"\nversion="1.0.0"\n'
+        'identifier="com.x.hkt"\ndeveloper="D"\nformat=6\n'
+        '[compatibility]\npythonApi="1"\njavascriptApi="1"\ndataSchema="1"\n',
+        encoding="utf-8",
+    )
+    return Settings.load(p)
+
+
+@pytest.fixture
+def app(settings):
+    a = Application(settings, plugins=[ShortcutPlugin()])
+    a.storage.initialize()
+    return a
+
+
+def _call(app, method, params=None):
+    return app.bridge.call(method, params)
+
+
+PYNPUT_PRESENT = sc_mod.ShortcutPlugin._probe() is not None
+needs_pynput = pytest.mark.skipif(not PYNPUT_PRESENT, reason="需要 pynput（可选依赖 shortcuts）")
+
+
+# --- parsing ---------------------------------------------------------------------------------
+
+def test_parse_simple():
+    from fasthtml_desktop.plugins.shortcut_plugin import normalize_hotkey, parse_hotkey
+    mods, key = parse_hotkey("ctrl+alt+p")
+    assert mods == frozenset({"ctrl", "alt"}) and key == "p"
+    assert normalize_hotkey(mods, key) == "alt+ctrl+p"
+
+
+def test_parse_normalises_aliases():
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    mods, key = parse_hotkey("Control+Option+A")
+    assert mods == frozenset({"ctrl", "alt"}) and key == "a"
+
+
+def test_parse_special_keys():
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    for spec, key in [("ctrl+f1", "f1"), ("cmd+space", "space"),
+                      ("super+enter", "enter"), ("ctrl+shift+page_down", "page_down")]:
+        assert parse_hotkey(spec)[1] == key, spec
+
+
+def test_parse_rejects_unknown_modifier():
+    from fasthtml_desktop.bridge import BridgeError
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    with pytest.raises(BridgeError) as exc:
+        parse_hotkey("hyper+p")
+    assert "hyper" in str(exc.value), exc.value        # the offender is NAMED
+
+
+def test_parse_rejects_a_modifier_only_chord():
+    from fasthtml_desktop.bridge import BridgeError
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    with pytest.raises(BridgeError):
+        parse_hotkey("ctrl+alt")
+
+
+def test_parse_rejects_an_empty_string():
+    from fasthtml_desktop.bridge import BridgeError
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    for bad in ("", "   "):
+        with pytest.raises(BridgeError):
+            parse_hotkey(bad)
+
+
+def test_parse_rejects_a_multi_char_key():
+    from fasthtml_desktop.bridge import BridgeError
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    with pytest.raises(BridgeError):
+        parse_hotkey("ctrl+abc")       # not a special name, not one char
+
+
+def test_parse_rejects_everything_but_one_key():
+    from fasthtml_desktop.bridge import BridgeError
+    from fasthtml_desktop.plugins.shortcut_plugin import parse_hotkey
+    with pytest.raises(BridgeError):
+        parse_hotkey("p")              # no modifier at all
+
+
+# --- registration over the bridge -------------------------------------------------------------
+
+@needs_pynput
+def test_register_list_unregister_round_trip(app):
+    reg = _call(app, "shortcut.register", {"hotkey": "<ctrl>+<alt>+p", "event": "app.capture"})
+    assert reg["ok"] and reg["data"]["registered"] == "alt+ctrl+p", reg
+    lst = _call(app, "shortcut.list")
+    assert lst["data"] == {"registered": ["alt+ctrl+p"]}, lst
+    un = _call(app, "shortcut.unregister", {"hotkey": "ctrl+alt+p"})
+    assert un["ok"] and un["data"] == {"unregistered": True}, un
+    assert _call(app, "shortcut.list")["data"] == {"registered": []}
+
+
+@needs_pynput
+def test_register_starts_a_real_listener(app):
+    """Constructed against pynput 1.8.x: the plugin really builds a
+    GlobalHotKeys object (whose thread is started)."""
+    plugin = app._plugin_names["shortcut"]
+    assert _call(app, "shortcut.register",
+                 {"hotkey": "ctrl+alt+p", "event": "app.capture"})["ok"]
+    assert plugin._listener is not None, "a registration must start a listener"
+    # and the daemon flag keeps it from blocking app exit
+    assert getattr(plugin._listener, "daemon", False) is True
+
+
+@needs_pynput
+def test_unregister_stops_the_last_listener(app):
+    plugin = app._plugin_names["shortcut"]
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    _call(app, "shortcut.unregister", {"hotkey": "ctrl+alt+p"})
+    assert plugin._listener is None, "the last hotkey removed => listener stopped"
+
+
+@needs_pynput
+def test_double_registration_is_refused(app):
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+P", "event": "app.other"})
+    assert res["ok"] is False, res
+    assert "已注册" in res["error"]["message"], res["error"]
+
+
+@needs_pynput
+def test_unregister_unknown_is_clean_false(app):
+    res = _call(app, "shortcut.unregister", {"hotkey": "ctrl+alt+p"})
+    assert res["ok"] and res["data"] == {"unregistered": False}, res
+
+
+@needs_pynput
+def test_closing_stops_the_listener(app):
+    plugin = app._plugin_names["shortcut"]
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    plugin.on_event("closing")
+    assert plugin._listener is None and plugin._hotkeys is None
+
+
+@needs_pynput
+def test_non_closing_event_keeps_the_listener(app):
+    plugin = app._plugin_names["shortcut"]
+    _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "app.capture"})
+    plugin.on_event("shown")
+    assert plugin._listener is not None
+
+
+@needs_pynput
+def test_capability_reports_available(app):
+    cap = _call(app, "shortcut.capability")
+    assert cap["ok"] and cap["data"]["available"] is True, cap
+
+
+def test_fire_emit_never_raises_even_without_an_app():
+    """The emit path (pynput's thread) must not raise — 0.2.30's discipline."""
+    plugin = ShortcutPlugin()
+    plugin._app = None                     # no bridge attached
+    plugin._fire("app.capture", "ctrl+p")  # must not raise
+
+
+def test_fire_emits_through_the_bridge(app, monkeypatch):
+    plugin = app._plugin_names["shortcut"]
+    seen = []
+    monkeypatch.setattr(app.bridge, "emit", lambda ev, data: seen.append((ev, data)))
+    plugin._fire("app.capture", "alt+ctrl+p")
+    assert seen == [("app.capture", {"hotkey": "alt+ctrl+p"})]
+
+
+# --- the missing-backend contract (the optional extra) -----------------------------------------
+
+def test_missing_backend_reports_capability_falsely(settings, monkeypatch):
+    """A machine without pynput still builds the app and reports honestly."""
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe", staticmethod(lambda: None))
+    cap = app.bridge.call("shortcut.capability")
+    assert cap["ok"] and cap["data"] == {"available": False}, cap
+
+
+def test_missing_backend_register_names_the_extra(settings, monkeypatch):
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe", staticmethod(lambda: None))
+    res = app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+p", "event": "x"})
+    assert res["ok"] is False, res
+    assert res["error"]["code"] == "SHORTCUT_BACKEND_MISSING", res["error"]
+    # the message names BOTH the package and the extra to install
+    assert "pynput" in res["error"]["message"], res["error"]
+    assert "shortcuts" in res["error"]["message"], res["error"]
+
+
+def test_backend_vanishing_between_capability_and_register(app, monkeypatch):
+    """An uninstall mid-session must not leave a half-dead listener."""
+    app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+p", "event": "x"})
+    plugin = app._plugin_names["shortcut"]
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe", staticmethod(lambda: None))
+    # a second registration rebuilds with the backend gone
+    res = app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+k", "event": "y"})
+    assert res["ok"] is False and res["error"]["code"] == "SHORTCUT_BACKEND_MISSING", res
+    assert plugin._listener is None, "the dead listener must have been stopped"
+
+
+# --- validation -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", [None, "", "ctrl+abc", "hyper+p", "p"])
+def test_bad_hotkey_is_invalid_params(app, bad):
+    res = _call(app, "shortcut.register", {"hotkey": bad, "event": "x"})
+    assert res["ok"] is False, (bad, res)
+    assert res["error"]["code"] == "INVALID_PARAMS", res["error"]
+
+
+@pytest.mark.parametrize("bad", [None, "", "   "])
+def test_bad_event_is_invalid_params(app, bad):
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": bad})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
+# --- capability gating -----------------------------------------------------------------------------
+
+def test_plugin_is_gated_by_core_api(settings):
+    app = Application(settings, plugins=[ShortcutPlugin()], core_api=[])
+    res = app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+p", "event": "x"})
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+def test_plugin_granted_by_core_api(settings, monkeypatch):
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe", staticmethod(lambda: None))
+    app = Application(settings, plugins=[ShortcutPlugin()], core_api=["shortcut"])
+    res = app.bridge.call("shortcut.unregister", {"hotkey": "ctrl+alt+p"})
+    assert res["ok"], res          # an unknown hotkey unregisters cleanly (False)
+
+
+def test_per_window_narrowing_hides_the_plugin(settings, monkeypatch):
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe", staticmethod(lambda: None))
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    app.open_window(object(), label="webview-2")
+    app._capability_registry.register("webview-2", {"storage"})
+    res = app.bridge.call("shortcut.list", window="webview-2")
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+    assert app.bridge.call("shortcut.list", window="main")["ok"] is True
+
+
+# --- plugin identity ---------------------------------------------------------------------------------
+
+def test_plugin_exposes_the_four_commands(settings):
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    assert "shortcut" in app.plugin_names
+    assert {"shortcut.capability", "shortcut.register", "shortcut.unregister",
+            "shortcut.list"} <= set(app.bridge.methods)
+
+
+def test_plugins_are_exported_from_the_package():
+    from fasthtml_desktop.plugins import (
+        ClipboardPlugin, NotificationPlugin, ShortcutPlugin, SqlitePlugin)
+    assert [p.name for p in (SqlitePlugin, ClipboardPlugin, NotificationPlugin,
+                             ShortcutPlugin)] == ["sql", "clipboard", "notify", "shortcut"]
+
+
+def test_shortcuts_extra_is_declared():
+    """The plugin's dependency must be an OPTIONAL extra, not a core one."""
+    import pathlib
+    import tomllib
+
+    pyproject = pathlib.Path(__file__).resolve().parents[1] / "pyproject.toml"
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    extras = data["project"]["optional-dependencies"]
+    assert "shortcuts" in extras, f"a `shortcuts` extra must be declared, got {sorted(extras)}"
+    assert any("pynput" in dep for dep in extras["shortcuts"]), extras["shortcuts"]

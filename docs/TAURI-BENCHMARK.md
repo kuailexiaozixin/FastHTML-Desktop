@@ -88,6 +88,23 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.60（2026-12-12）— 生态深化：第四个官方插件（全局快捷键，首个可选依赖插件）
+
+**对标发现（生态位）**：Tauri 的 `global-shortcut` 注册系统级热键。
+这是唯一**无法纯标准库**的插件——跨进程键盘钩子三端都需要 OS 级监听。
+按 0.2.54 `signing` 的**可选依赖契约**处理：`[shortcuts]` extra 装
+`pynput`（纯 Python over ctypes），核心安装体积不变。
+
+**本轮改动**：`plugins/shortcut_plugin.py` 的
+`capability/register/unregister/list`；严格解析（未知修饰键点名）；
+规范化名一个；**缺失后端先停活 listener 再拒**（判据抓出的真实缺陷）；
+listener daemon；`closing` 停监听；emit 走主窗口。
+
+**判据**：`tests/test_shortcut_plugin.py` 35 条，**真机验证**
+（pynput 1.8.2，listener 真的被构造并启动）+ 一条 `pyproject.toml`
+结构判据（extra 真的声明了）。
+**差距变化**：`gap_open` 仍为 0（深化项），官方插件 3 → 4。
+
 ### 0.2.59（2026-12-12）— 生态深化：第三个官方插件（原生通知）
 
 **对标发现（生态位）**：Tauri 的 `notification` 是与 sql/clipboard 并列的
