@@ -15,7 +15,7 @@ keeps it distinct from core ``storage``:
 
 Commands (all paths confined — see ``_resolve``):
 
-    fs.list      {path}                  -> [{name, isDir, size}]
+    fs.list      {path}                  -> [{name, isDir, size, isSymlink, linkTarget}]
     fs.readText  {path}                  -> {"text"}
     fs.readFile  {path}                  -> {"dataB64"}
     fs.writeText {path, text}            -> {"written": n}
@@ -25,7 +25,7 @@ Commands (all paths confined — see ``_resolve``):
     fs.remove    {path, recursive?}      -> {"removed": bool}
     fs.copy      {from, to, overwrite?}  -> {"copied": true}        (0.2.85; overwrite 0.2.90)
     fs.move      {from, to}              -> {"moved": true}
-    fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs"}
+    fs.stat      {path}                  -> {"isFile","isDir","size","modifiedMs","isSymlink","linkTarget"}
     fs.watch     {path, recursive?, debounceMs?} -> {"watchId"}   (0.2.80; debounce 0.2.83)
     fs.unwatch   {watchId}               -> {"removed": bool}
     fs.watchers                            -> [{watchId, path, recursive}]
@@ -45,6 +45,12 @@ Safety properties (each pinned by a test):
   JSON string);
 * **non-empty dir removal requires ``recursive: true``** — a stray remove
   can never cascade silently;
+* **symlinks are first-class honesty** (0.2.118) — ``list``/``stat`` report
+  ``isSymlink`` + the raw ``linkTarget`` instead of dressing a link up as
+  its target; ``copy`` REFUSES a tree carrying a link out of the roots
+  (copytree would otherwise disclose outside content into the root), while
+  ``move`` stays allowed (it renames, discloses nothing, and the link stays
+  inert under ``_resolve``);
 * missing paths are ``NOT_FOUND`` (clearly distinct from ``INVALID_PARAMS``
   for malformed input).
 
@@ -55,6 +61,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import stat as _stat
 import threading
 from pathlib import Path
 from typing import Any, Mapping
@@ -134,8 +141,13 @@ class FilesystemPlugin(Plugin):
 
     # --- plumbing -----------------------------------------------------------------------
 
-    def _resolve(self, raw: Any) -> Path:
-        """Resolve *raw* inside a declared root, or refuse before any I/O."""
+    def _candidate(self, raw: Any) -> Path:
+        """The UNRESOLVED path *raw* names inside a root (0.2.118 extraction).
+
+        ``_resolve`` normalizes symlinks away; readers that must REPORT on
+        the link itself (``stat``/``list`` honesty) need the pre-resolution
+        candidate. Same validation of the raw string as ``_resolve``.
+        """
         if not isinstance(raw, str) or not raw.strip():
             raise BridgeError("INVALID_PARAMS", f"path 必须是非空字符串，得到 {raw!r}")
         candidate = Path(raw.strip()).expanduser()
@@ -143,6 +155,11 @@ class FilesystemPlugin(Plugin):
             if not self._roots:
                 raise BridgeError("INVALID_PARAMS", "fs 插件未配置任何可写根目录（setup 未完成？）")
             candidate = self._roots[0] / candidate
+        return candidate
+
+    def _resolve(self, raw: Any) -> Path:
+        """Resolve *raw* inside a declared root, or refuse before any I/O."""
+        candidate = self._candidate(raw)
         resolved = candidate.resolve()
         for root in self._roots:
             if resolved.is_relative_to(root):
@@ -183,10 +200,15 @@ class FilesystemPlugin(Plugin):
             raise BridgeError("INVALID_PARAMS", f"path 不是目录：{path}")
         entries = []
         for child in sorted(path.iterdir(), key=lambda p: p.name):
+            # 0.2.118: a symlink is reported AS a link (its raw target), never
+            # dressed up as the directory/file it points at.
+            is_link = child.is_symlink()
             entries.append({
                 "name": child.name,
                 "isDir": child.is_dir(),
                 "size": child.stat().st_size if child.is_file() else 0,
+                "isSymlink": is_link,
+                "linkTarget": os.readlink(child) if is_link else None,
             })
         return entries
 
@@ -267,6 +289,30 @@ class FilesystemPlugin(Plugin):
             raise BridgeError("NOT_FOUND", f"源路径不存在：{src}")
         return src, dst
 
+    def _check_tree_links(self, src: Path) -> None:
+        """Refuse a copy whose tree contains a symlink pointing outside the roots.
+
+        0.2.118: ``shutil.copytree`` (symlinks=False) copies the CONTENTS of
+        symlinked files and descends into symlinked directories — a tree
+        carrying ``link -> /outside`` would disclose outside content into the
+        root. Walk the tree (never descending INTO a symlinked dir: the link
+        itself is what we inspect) and refuse, naming the offending entry.
+        Links resolving INSIDE the roots copy their content as before.
+        """
+        for dirpath, dirnames, filenames in os.walk(src):
+            for name in dirnames + filenames:
+                entry = Path(dirpath) / name
+                if not entry.is_symlink():
+                    continue
+                resolved = entry.resolve()
+                if not any(resolved.is_relative_to(root) for root in self._roots):
+                    rel = entry.relative_to(src).as_posix()
+                    raise BridgeError(
+                        "INVALID_PARAMS",
+                        f"拒绝拷贝：目录树内符号链接指向根目录之外：{rel}"
+                        f"（解析为 {resolved}；删除该链接或改指向根内后再拷贝）",
+                    )
+
     def _copy(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         """Copy a file (metadata preserved) or a directory tree.
 
@@ -282,6 +328,12 @@ class FilesystemPlugin(Plugin):
             raise BridgeError("INVALID_PARAMS", f"overwrite 必须是布尔值，得到 {overwrite!r}")
         src, dst = self._copy_move_paths(kwargs, args)
         if src.is_dir():
+            # 0.2.118: copytree follows symlinked entries' CONTENTS — a tree
+            # carrying a link out of the roots would copy outside content
+            # INTO the root. Refuse such trees (name the offending entry);
+            # a move needs no such check (it renames, discloses nothing, and
+            # the link stays inert under _resolve).
+            self._check_tree_links(src)
             if dst.exists():
                 if not overwrite:
                     raise BridgeError(
@@ -333,15 +385,22 @@ class FilesystemPlugin(Plugin):
         return {"moved": True}
 
     def _stat(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        path = self._resolve(kwargs.get("path", args[0] if args else None))
+        raw = kwargs.get("path", args[0] if args else None)
+        path = self._resolve(raw)
         if not path.exists():
             raise BridgeError("NOT_FOUND", f"路径不存在：{path}")
         info = path.stat()
+        # 0.2.118: the resolved path is the TARGET's truth; the link itself is
+        # visible only on the unresolved candidate, so report both honestly.
+        candidate = self._candidate(raw)
+        is_link = candidate.is_symlink()
         return {
             "isFile": path.is_file(),
             "isDir": path.is_dir(),
             "size": info.st_size if path.is_file() else 0,
             "modifiedMs": int(info.st_mtime * 1000),
+            "isSymlink": is_link,
+            "linkTarget": os.readlink(candidate) if is_link else None,
         }
 
     # --- watch (0.2.80: polling snapshot diff, stdlib-only) --------------------------------
@@ -357,11 +416,22 @@ class FilesystemPlugin(Plugin):
 
         def _record(p: Path) -> None:
             try:
-                info = p.stat()
+                # 0.2.118: lstat (never follows) so a symlink entry records
+                # THE LINK's own mtime/size and its raw target — retargeting
+                # a link is then a detectable change, and an outward link is
+                # never mistaken for the (outside) entry it points at.
+                info = p.lstat()
             except OSError:
                 return
             key = p.relative_to(root).as_posix()
-            result[key] = (p.is_dir(), info.st_mtime_ns, info.st_size if p.is_file() else 0)
+            is_link = _stat.S_ISLNK(info.st_mode)
+            link_target = os.readlink(p) if is_link else ""
+            result[key] = (
+                False if is_link else p.is_dir(),
+                info.st_mtime_ns,
+                info.st_size if (is_link or p.is_file()) else 0,
+                link_target,
+            )
 
         if recursive:
             for dirpath, dirnames, filenames in os.walk(root):

@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.118（2026-12-12）— fs 符号链接纪律（深化：copy 树检 + 诚实标注）
+
+**缺陷修复（审查抓出）**：`fs.copy` 的 copytree 会把根外链接的内容复制进根内
+（内容披露）；`list`/`stat` 把链接伪装成目标；watch 快照跟随链接，
+重定向测不出。
+
+**本轮改动**：copy 前查树内链接（外指拒绝、内指照旧）；
+list/stat 加 `isSymlink`/`linkTarget`；快照改 lstat 并记录原始目标
+（重定向即变化）。move 不查（只改名、链接在 resolve 下惰性）。
+
+**判据**：`tests/test_filesystem_symlinks.py` 7 条。
+**差距变化**：`gap_open` 仍为 0（深化项，堵一处内容披露面）。
+
 ### 0.2.117（2026-12-12）— `notify.send` 图标参数（深化：诚实按平台）
 
 **对标发现（生态位深化）**：通知图标是 Tauri notification 的常规能力；

@@ -2891,3 +2891,30 @@ capability icon 字段三后端 + 不可用四态；图标+动作同传组合。
 全量：`1604 passed, 2 skipped`（0.2.116 基线）→ 加 11 条后 `1615 passed, 2 skipped`。
 
 ## 0.2.116
+## 0.2.118 — fs 符号链接纪律（深化：copy 树检 + list/stat 诚实标注 + 快照 lstat）（2026-12-12）
+
+**缺陷修复（审查抓出）**：`fs.copy` 对目录用 `shutil.copytree`——默认跟随
+符号链接**内容**：树内若有指向根外的链接，根外内容会被复制进根内
+（内容披露逃逸）。`list`/`stat` 则把链接伪装成其指向目标，
+watch 快照用 `stat()` 跟随链接（重定向链接不算变化）。
+
+**改动**：
+- `fs.copy` 复制目录前走 `_check_tree_links`：树内任一符号链接解析到
+  根外 → `INVALID_PARAMS` 点名相对条目，拒绝拷贝；根内链接保持拷贝内容；
+- `fs.move` 不做此检查（移动不披露内容、链接在 `_resolve` 下惰性——
+  移动后经链接读仍被 confinement 拒绝，判据钉死）；不对称是刻意设计：
+  拷贝物化内容须守恒，移动只改名；
+- `fs.list` 每条加 `isSymlink`/`linkTarget`（原始目标字符串）；
+- `fs.stat` 同加（类型/大小仍描述**目标**，链接本身另有字段）；
+- watch 快照改 `lstat`：链接条目记其自身 mtime/size 与原始目标为第 4 字段，
+  **重定向链接即变化**（此前指向等尺寸文件时测不出）；
+- `_resolve` 拆出未解析候选 `_candidate` 供 stat 识别链接本身。
+
+**测试**（`tests/test_filesystem_symlinks.py` 7 条判据，RED→GREEN，变异自证）：
+外链树拷贝拒绝且零落盘；内链拷贝内容；外链树 move 放行但经链接读被拒；
+list/stat 标注真值；快照重定向检测；直读外链仍被 confinement 拒绝。
+符号链接创建需权限时优雅 skip（Windows 开发者模式等）。
+
+全量：`1615 passed, 2 skipped`（0.2.117 基线）→ 加 7 条后 `1622 passed, 2 skipped`。
+
+## 0.2.117
