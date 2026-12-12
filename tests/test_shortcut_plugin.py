@@ -262,6 +262,109 @@ def test_bad_event_is_invalid_params(app, bad):
 
 # --- capability gating -----------------------------------------------------------------------------
 
+# --- conflict pre-flight (0.2.115): probe before commit, no phantom entries -------------------
+
+class _RecordingBackend:
+    """A fake GlobalHotKeys factory recording every construction/start/stop."""
+
+    instances: list = []
+
+    def __init__(self, mapping):
+        self.mapping = mapping
+        self.daemon = False
+        self.started = False
+        self.stopped = False
+        _RecordingBackend.instances.append(self)
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+class _ConflictingBackend:
+    """A fake backend whose OS grab refuses (the chord is taken)."""
+
+    def __init__(self, mapping):
+        self.mapping = mapping
+        self.daemon = False
+
+    def start(self):
+        raise OSError("Unable to register hotkey (already in use)")
+
+    def stop(self):
+        pass
+
+
+def test_conflicting_chord_is_refused_before_any_insert(settings, monkeypatch):
+    """An OS-held chord: SHORTCUT_CONFLICT, and `list` stays empty (no phantom)."""
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe",
+                        staticmethod(lambda: _ConflictingBackend))
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "snap"})
+    assert res["ok"] is False, res
+    assert res["error"]["code"] == "SHORTCUT_CONFLICT", res["error"]
+    assert "ctrl+alt+p" in res["error"]["message"] or "alt+ctrl+p" in res["error"]["message"], \
+        res["error"]
+    listed = _call(app, "shortcut.list")["data"]["registered"]
+    assert listed == [], listed          # the refusal left NOTHING behind
+
+
+def test_successful_probe_precedes_the_real_listener(settings, monkeypatch):
+    """The commit path: probe (start+stop) first, then the real rebuild."""
+    _RecordingBackend.instances.clear()
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe",
+                        staticmethod(lambda: _RecordingBackend))
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "snap"})
+    assert res["ok"] and res["data"] == {"registered": "alt+ctrl+p"}, res
+    assert len(_RecordingBackend.instances) >= 2, _RecordingBackend.instances
+    probe, real = _RecordingBackend.instances[0], _RecordingBackend.instances[-1]
+    assert probe.started and probe.stopped, "the probe must start AND stop"
+    assert set(probe.mapping) == {"<alt>+<ctrl>+p"}, probe.mapping
+    assert real.started and not real.stopped, "the real listener stays up"
+
+
+def test_probe_failure_keeps_existing_registrations_working(settings, monkeypatch):
+    """A refused second chord must not disturb the first (no phantom, hook intact)."""
+    _RecordingBackend.instances.clear()
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe",
+                        staticmethod(lambda: _RecordingBackend))
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    assert _call(app, "shortcut.register",
+                 {"hotkey": "ctrl+alt+p", "event": "snap"})["ok"] is True
+    # now the backend starts conflicting (another app grabbed the next chord)
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe",
+                        staticmethod(lambda: _ConflictingBackend))
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+q", "event": "other"})
+    assert res["ok"] is False and res["error"]["code"] == "SHORTCUT_CONFLICT", res
+    assert _call(app, "shortcut.list")["data"]["registered"] == ["alt+ctrl+p"]
+
+
+def test_rebuild_start_failure_uses_the_shortcut_error_code(settings, monkeypatch):
+    """0.2.115: the listener-start failure code is SHORTCUT_REGISTER_FAILED
+    (was NOTIFY_FAILED — a vendored copy-paste from the notify plugin)."""
+    class _HalfBackend(_RecordingBackend):
+        starts = 0
+
+        def start(self):
+            type(self).starts += 1
+            if type(self).starts > 1:      # probe passes, rebuild refuses
+                raise OSError("boom")
+            super().start()
+
+    _RecordingBackend.instances.clear()
+    monkeypatch.setattr(sc_mod.ShortcutPlugin, "_probe",
+                        staticmethod(lambda: _HalfBackend))
+    app = Application(settings, plugins=[ShortcutPlugin()])
+    res = _call(app, "shortcut.register", {"hotkey": "ctrl+alt+p", "event": "snap"})
+    assert res["ok"] is False, res
+    assert res["error"]["code"] == "SHORTCUT_REGISTER_FAILED", res["error"]
+    # and the failed registration was rolled back (no phantom in list)
+    assert _call(app, "shortcut.list")["data"]["registered"] == []
+
+
 def test_plugin_is_gated_by_core_api(settings):
     app = Application(settings, plugins=[ShortcutPlugin()], core_api=[])
     res = app.bridge.call("shortcut.register", {"hotkey": "ctrl+alt+p", "event": "x"})

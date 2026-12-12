@@ -2828,3 +2828,27 @@ Linux 点击回报 id（argv 含 `--wait` 与 `-A id=label`）；关闭回报 nu
 全量：`1582 passed, 2 skipped`（0.2.113 基线）→ 加 15 条后 `1597 passed, 2 skipped`。
 
 ## 0.2.113
+## 0.2.115 — 热键冲突预检（深化：探查先行，失败无幻影）（2026-12-12）
+
+**缺陷修复（本轮审查抓出）**：`_register` 先插入 `_registered` 再 `_rebuild`；
+若 OS 层面注册失败（组合已被系统或其他应用占用），条目残留——`list`
+报告已注册、钩子却没绑上，幻影注册。且该路径的错误码误用 notify 插件的
+`NOTIFY_FAILED`（照搬残留）。
+
+**改动**：
+- **注册前探查**：以候选组合单独起一个一次性监听器（noop 回调，起后即停）；
+  OS 拒绝抓取 → `SHORTCUT_CONFLICT` 点名组合与底层原因，拒绝在任何状态
+  变更**之前**——`list` 保持干净，无幻影；
+- 探查通过后插入 + 重建；重建若仍失败 → **回滚该条目**再抛错；
+- 映射构造抽为共享的 `_build_mapping`（探查与重建同一校验，含特殊键）；
+- 监听启动失败错误码正名 `SHORTCUT_REGISTER_FAILED`
+  （原 `NOTIFY_FAILED` 为照搬残留）。
+
+**测试**（`tests/test_shortcut_plugin.py` +4 条判据，RED→GREEN，变异自证）：
+冲突后端 → `SHORTCUT_CONFLICT` 且 `list` 为空；记录型假后端下探查
+先于真监听（构造顺序 + 探查起停）；探查失败不扰既有注册；重建失败时
+错误码为 SHORTCUT_REGISTER_FAILED 且条目回滚。
+
+全量：`1597 passed, 2 skipped`（0.2.114 基线）→ 加 4 条后 `1601 passed, 2 skipped`。
+
+## 0.2.114

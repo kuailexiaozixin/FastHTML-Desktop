@@ -211,6 +211,75 @@ class ShortcutPlugin(Plugin):
 
     # --- commands --------------------------------------------------------------------------------
 
+    def _build_mapping(self, items: Any, *, fire: bool = True) -> dict[str, list]:
+        """The pynput mapping for *(canonical, entry)* items (0.2.115 extraction).
+
+        Shared by the real rebuild AND the conflict probe, so both validate
+        special keys identically. ``fire=False`` binds no-op callbacks — the
+        probe must never emit the event it is merely checking.
+        """
+        Key, KeyCode, modifier_attr = self._mapping()
+        mapping: dict[str, list] = {}
+        for canonical, entry in items:
+            key_token = canonical.split("+")[-1]
+            combination: list[Any] = [
+                getattr(Key, modifier_attr[m]) for m in entry["modifiers"]
+            ]
+            if key_token in _SPECIAL_KEYS:
+                special = getattr(Key, key_token, None)
+                if special is None:  # e.g. print_screen -> printscreen
+                    special = getattr(Key, key_token.replace("_", ""), None)
+                if special is None:
+                    raise BridgeError(
+                        "INVALID_PARAMS",
+                        f"pynput 不识别这个特殊键: {key_token!r}",
+                    )
+                combination.append(special)
+            else:
+                combination.append(KeyCode.from_char(key_token))
+            _ = combination  # combination validated above; pynput derives its
+                             # own parsing from the mapping-key STRING.
+            if fire:
+                event_name = entry["event"]
+
+                def _on_activate(_n=event_name, _h=canonical) -> None:
+                    self._fire(_n, _h)
+
+                callback = _on_activate
+            else:
+                def _noop() -> None:
+                    pass
+
+                callback = _noop
+            mapping.setdefault(
+                _pynput_hotkey_string(entry["modifiers"], key_token), []
+            ).append(callback)
+        return mapping
+
+    def _probe_candidate(self, canonical: str, entry: dict[str, Any], backend: Any) -> None:
+        """Start a one-chord listener for *canonical*; refuse if the OS refuses.
+
+        0.2.115 conflict pre-flight: a chord already grabbed by the OS or by
+        another app makes pynput's ``start()`` raise — surface that as
+        ``SHORTCUT_CONFLICT`` BEFORE anything is inserted, so a refused
+        registration never leaves a phantom in ``list``. The probe is stopped
+        immediately; the real (rebuilt) listener binds right after.
+        """
+        mapping = self._build_mapping([(canonical, entry)], fire=False)
+        try:
+            probe = backend(mapping)
+            probe.daemon = True
+            probe.start()
+        except Exception as exc:
+            raise BridgeError(
+                "SHORTCUT_CONFLICT",
+                f"热键 {canonical} 已被系统或其他应用占用，无法注册: {exc}",
+            ) from exc
+        try:
+            probe.stop()
+        except Exception:
+            pass
+
     def _register(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         hotkey = kwargs.get("hotkey", args[0] if args else None)
         event = kwargs.get("event", args[1] if len(args) > 1 else None)
@@ -219,7 +288,7 @@ class ShortcutPlugin(Plugin):
                 "INVALID_PARAMS", f"event 必须是非空字符串（emit 的事件名），得到 {event!r}")
         modifiers, key = parse_hotkey(hotkey)
         canonical = normalize_hotkey(modifiers, key)
-        self._require_backend()
+        backend = self._require_backend()
 
         with self._lock:
             if canonical in self._registered:
@@ -227,8 +296,18 @@ class ShortcutPlugin(Plugin):
                     "INVALID_PARAMS",
                     f"热键已注册: {canonical}（请先 shortcut.unregister）",
                 )
-            self._registered[canonical] = {"modifiers": modifiers, "event": event.strip()}
-            self._rebuild()
+            entry = {"modifiers": modifiers, "event": event.strip()}
+            # 0.2.115: probe BEFORE committing — an OS-held chord is refused
+            # with SHORTCUT_CONFLICT and nothing enters the registry.
+            self._probe_candidate(canonical, entry, backend)
+            self._registered[canonical] = entry
+            try:
+                self._rebuild()
+            except BridgeError:
+                # Never leave a phantom: a registration the rebuild refused
+                # must not appear in `list`.
+                self._registered.pop(canonical, None)
+                raise
         return {"registered": canonical}
 
     def _unregister(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -271,41 +350,15 @@ class ShortcutPlugin(Plugin):
                     "SHORTCUT_BACKEND_MISSING",
                     f"全局快捷键后端已不可用：{_SHORTCUT_INSTALL}",
                 )
-            Key, KeyCode, modifier_attr = self._mapping()
-            mapping: dict[str, list[Any]] = {}
-            for canonical, entry in self._registered.items():
-                key_token = canonical.split("+")[-1]
-                combination: list[Any] = [
-                    getattr(Key, modifier_attr[m]) for m in entry["modifiers"]
-                ]
-                if key_token in _SPECIAL_KEYS:
-                    special = getattr(Key, key_token, None)
-                    if special is None:  # e.g. print_screen -> printscreen
-                        special = getattr(Key, key_token.replace("_", ""), None)
-                    if special is None:
-                        raise BridgeError(
-                            "INVALID_PARAMS",
-                            f"pynput 不识别这个特殊键: {key_token!r}",
-                        )
-                    combination.append(special)
-                else:
-                    combination.append(KeyCode.from_char(key_token))
-                _ = combination  # combination validated above; pynput derives its
-                                 # own parsing from the mapping-key STRING.
-                event_name = entry["event"]
-
-                def _on_activate(_n=event_name, _h=canonical) -> None:
-                    self._fire(_n, _h)
-
-                mapping.setdefault(
-                    _pynput_hotkey_string(entry["modifiers"], key_token), []
-                ).append(_on_activate)
+            mapping = self._build_mapping(list(self._registered.items()))
             try:
                 listener = backend(mapping)
                 listener.daemon = True          # never block app exit
                 listener.start()
             except Exception as exc:
-                raise BridgeError("NOTIFY_FAILED", f"热键监听启动失败: {exc}") from exc
+                # 0.2.115: was NOTIFY_FAILED (vendored copy-paste from the
+                # notify plugin) — this is the shortcut plugin's own code.
+                raise BridgeError("SHORTCUT_REGISTER_FAILED", f"热键监听启动失败: {exc}") from exc
             self._stop(old_only=True)
             self._hotkeys = listener
             self._listener = listener
