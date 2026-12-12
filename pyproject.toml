@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fasthtml-desktop"
-version = "0.2.76"
+version = "0.2.77"
 description = "A lean Python desktop application framework: PyWebView + FastHTML/FastAPI + FastMCP + PyInstaller"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -38,7 +38,11 @@ signing = ["cryptography>=42.0"]
 # an OPTIONAL dependency because a cross-process keyboard hook cannot be
 # stdlib-only on any platform.
 shortcuts = ["pynput>=1.7"]
-all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0", "cryptography>=42.0", "pynput>=1.7"]
+# 0.2.77: the system-tray plugin. pystray (pure Python over the platform
+# notification-area APIs) — an OPTIONAL dependency because a tray host cannot
+# be stdlib-only on any platform.
+tray = ["pystray>=0.19"]
+all = ["python-fasthtml>=0.12", "fastmcp>=2.0", "pyinstaller>=6.0", "cryptography>=42.0", "pynput>=1.7", "pystray>=0.19"]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]

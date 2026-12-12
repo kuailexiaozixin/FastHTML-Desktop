@@ -2,6 +2,36 @@
 
 # Changelog
 
+## 0.2.77 — 第十个官方插件 `TrayPlugin`（生态深化：系统托盘，pystray 可选依赖）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `tray-icon` 是常驻类应用（同步代理、剪贴板管理器、
+媒体遥控）的标配；此前本框架没有任何托盘能力。真正的托盘宿主无法纯标准库
+实现，故按 `shortcut`（0.2.60）/`signing`（0.2.70）的可选依赖契约：
+`pip install 'fasthtml-desktop[tray]'`（pystray），核心安装体积不变。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/tray_plugin.py`）：
+- `tray.capability` / `create {iconPath?, tooltip?, menu?}` / `remove` /
+  `exists` / `setTooltip` / `setVisible` 六命令；
+- **后端懒探测**：capability 与命令共用一个 probe（0.2.59 纪律）；
+  缺失 → `TRAY_BACKEND_MISSING` 点名 `[tray]` extra，绝不在启动期 import 崩；
+- 图标在 **daemon 线程**上运行（pystray `run()` 阻塞性）；`closing` 事件与
+  `remove` 都停掉它——不留幽灵图标（0.2.53 纪律）；
+- 菜单项激活经桥 emit（主窗口）且**不抛**进 pystray 线程（0.2.30 纪律）；
+- `iconPath` 默认项目 `logo.png`（无则 64×64 占位），显式路径限定项目根内
+  （0.2.71 纪律）；重复 create 拒绝；
+- 门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_tray_plugin.py` 20 条判据，RED→GREEN，变异自证）：
+capability 两态；**缺失后端点名 extra**（fake probe）；create/exists/remove
+往返（真机 pystray，fixture 末尾必 remove 不留幽灵）；无 logo 时占位仍可建；
+重复 create 拒；`closing` 移除图标；setTooltip/setVisible 真生效；菜单项
+经 `_fire` 发事件且不抛；无 app 时 `_fire` 不抛；无图标时 setTooltip 拒；
+坏 tooltip/visible 类型拒；图标路径越界/缺失拒；坏 menu 四形态拒；
+门控三态；六命令注册；**`pyproject.toml` 真的声明了 `tray` extra**
+（结构判据，防「文档说有、配置里没有」）。
+
+全量：`1254 passed, 2 skipped`（0.2.76 基线）→ 加 20 条后 `1274 passed, 2 skipped`。
+
 ## 0.2.76 — 第九个官方插件 `FilesystemPlugin`（生态深化：真实文件能力，根限定）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `fs`（`tauri-plugin-fs`）让 JS 读写真实文件；
