@@ -137,6 +137,17 @@ class Application:
         # `emit()` without a label still resolves to the primary — the
         # historical single-window behaviour.
         self.bridge.set_window_registry(self._windows)
+        # 0.2.131: a previous boot's verified update may be staged for install
+        # (``download.installed`` + the relaunch marker). Read it into memory;
+        # a corrupt marker logs and reads as absent — never blocks startup.
+        self.staged_relaunch: dict[str, Any] | None = None
+        try:
+            from .update.relaunch import read_staged
+
+            self.staged_relaunch = read_staged(settings.download_dir)
+        except Exception:
+            LOGGER.warning("FastHTML-Desktop relaunch 标记不可读（按无待安装更新处理）",
+                           exc_info=True)
         # 0.2.43: plugins are validated BEFORE any core API is registered, so a
         # malformed plugin cannot leave a half-built application behind.
         self._plugins: list[Any] = []
@@ -323,6 +334,25 @@ class Application:
                 f"未注册的 reactive provider: {name!r}"
                 f"（已注册：{list_reactive_providers()}）")
         return provider.tree()
+
+    def consume_staged_relaunch(self) -> dict[str, Any] | None:
+        """Take (and clear) the staged update found at startup (0.2.131).
+
+        Returns the marker payload once — ``{downloadPath, name, manifest,
+        stagedAt}`` — clearing both the in-memory copy and the on-disk
+        marker, so a second boot never re-offers the same update. ``None``
+        when nothing is staged (or it was already consumed).
+        """
+        staged = self.staged_relaunch
+        self.staged_relaunch = None
+        try:
+            from .update.relaunch import clear_staged
+
+            clear_staged(self.settings.download_dir)
+        except Exception:
+            LOGGER.debug("FastHTML-Desktop relaunch 标记清除失败（内存副本已清）",
+                         exc_info=True)
+        return staged
 
     def _create_instance_lock(self, settings: Any) -> Any:
         """Create the single-instance lock via the selected guard (0.2.74).

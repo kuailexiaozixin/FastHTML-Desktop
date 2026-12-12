@@ -116,6 +116,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.131（2026-12-12）— staged relaunch 标记（深化：installed 的跨进程半边）
+
+**对标深化**：`download.installed` 只通知运行中进程；「重启安装」的事实须
+跨越进程边界。本轮补持久化半边（语义诚实：框架拥有耐久事实，「install」
+动作留给应用的打包形态）：
+
+**本轮改动**：新模块 `update/relaunch.py`（原子落盘 `stagedAt`、损坏点名、
+clear 报告）；下载成功后自动 stage（裸 updater 同样，失败不翻案）；
+`Application` 启动读回 `app.staged_relaunch`、损坏仅记日志不砖启动；
+`consume_staged_relaunch()` 恰一次（内存+文件双清）。
+
+**判据**：`tests/test_update_relaunch.py` 12 条。
+**差距变化**：`gap_open` 仍为 0（深化项，补齐跨重启的安装交接闭环）。
+
 ### 0.2.130（2026-12-12）— 更新安装就绪事件 download.installed（深化）
 
 **对标深化**：Tauri updater 语义中「下载完成」之后还有「可安装交接」一步；

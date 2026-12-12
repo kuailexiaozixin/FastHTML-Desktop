@@ -3213,3 +3213,31 @@ installed 携带完整清单（code/assets/name/path 对齐返回）；
 全量：`1691 passed, 2 skipped`（0.2.129 基线）→ 加 2 条后 `1693 passed, 2 skipped`。
 
 ## 0.2.129
+## 0.2.131 — staged relaunch 标记：已验证更新跨进程落盘（深化：installed 的另一半）（2026-12-12）
+
+**生态位深化**：0.2.130 的 `download.installed` 只告诉**运行中**的进程。
+Tauri 故事的另一半是「重启安装」——事实必须跨进程边界存活：重启后的
+应用不该重跑 check 才知道有个已验证更新在等。本轮补持久化那一半：
+
+- 新模块 `update/relaunch.py`：`stage_relaunch(dir, payload)` 原子落盘
+  `<download_dir>/.forge-relaunch.json`（tmp+replace，带 `stagedAt`）；
+  `read_staged` 缺失返 None、损坏点名抛 ValueError；`clear_staged` 报告是否清除；
+- 下载成功路径（installed 之后）自动 stage——**裸 updater（无事件 sink）
+  同样落盘**（文件状态独立于回调通路）；落盘失败仅记日志，永不把已成功的
+  下载翻成功为失败；
+- `Application` 构造时读回标记 → `app.staged_relaunch`（损坏标记仅记日志、
+  按无待安装处理，绝不砖启动）；
+- `app.consume_staged_relaunch()`：取走且仅取一次——内存副本与盘上文件
+  同时清，二次消费返 None（已提示过的更新不再二次打扰）；
+- 「install」本身的语义（拉起安装器/替换二进制/仅告知）留给应用配置的
+  打包形态——框架只拥有耐久事实，与其余各面同纪律。
+
+**测试**（`tests/test_update_relaunch.py` 12 条判据，RED→GREEN，变异自证）：
+stage/read 往返与 stagedAt、二次 stage 整替不残留 tmp、缺失 None、
+clear 报告、损坏/非对象点名拒绝、下载成功落盘（含 manifest 对齐）、
+裸 updater 照样落盘、应用启动读回、consume 恰一次（内存+文件双清）、
+无标记 None、损坏标记不砖启动。
+
+全量：`1693 passed, 2 skipped`（0.2.130 基线）→ 加 12 条后 `1705 passed, 2 skipped`。
+
+## 0.2.130

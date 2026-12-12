@@ -15,7 +15,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 import httpx
 from packaging.version import InvalidVersion, Version
@@ -123,6 +123,27 @@ class ApplicationUpdater:
         restart to install?" prompt without re-running check().
         """
         self._emit_event("download.installed", payload)
+
+    def _stage_installed(self, path: Path, name: str,
+                          manifest: Mapping[str, Any]) -> None:
+        """Persist the install-ready fact for the next boot (0.2.131).
+
+        Best-effort by design: the download itself already succeeded, so a
+        staging failure is logged, never turned into a download failure —
+        the running app still got its installed event; only the cross-boot
+        convenience is lost.
+        """
+        try:
+            from .relaunch import stage_relaunch
+
+            stage_relaunch(self.settings.download_dir, {
+                "downloadPath": str(path),
+                "name": name,
+                "manifest": dict(manifest),
+            })
+        except Exception:
+            LOGGER.debug("FastHTML-Desktop relaunch 标记落盘失败（下载本身已成功）",
+                         exc_info=True)
 
     def check(self) -> dict[str, Any]:
         if not self.settings.application_update.enabled:
@@ -242,6 +263,9 @@ class ApplicationUpdater:
                     self._emit_installed({"downloadPath": str(path),
                                           "name": name,
                                           "manifest": checked})
+                    # 0.2.131: persist the same fact for the NEXT boot, so a
+                    # restart finds the staged update without re-checking.
+                    self._stage_installed(path, name, checked)
                     return {"code": 0, "msg": "下载程序包成功", "downloadPath": str(path)}
                 return {"code": -2, "msg": "下载程序包失败: " + result["msg"]}
         return {"code": -2, "msg": "下载程序包失败: 连接超时"}
