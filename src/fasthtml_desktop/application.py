@@ -41,6 +41,10 @@ from . import runners as _runners
 # read-only alias for the registry's PRIMARY window, so single-window apps and
 # every pre-0.2.49 reader keep working unchanged.
 from .windows import PRIMARY_LABEL, WindowRegistry
+# 0.2.61: the core API (0.2.41) is registered as ordinary first-party plugins
+# ("everything is a plugin"); core_api.py stays the single source of truth for
+# the fully-qualified command set, and plugins/core.py carries the registration.
+from .plugins import core as _core_plugins
 # 0.2.52: per-window capability gating (Tauri's per-window capabilities). The
 # global set comes from `core_api`/`[capabilities]`; per-window entries narrow
 # it. A bridge without a registry behaves exactly as 0.2.41/0.2.44.
@@ -199,9 +203,12 @@ class Application:
         )
         self._server_thread: threading.Thread | None = None
         self._port = settings.development.port
+        # 0.2.61: build the core plugins (no registration yet — that happens in
+        # the unified path below, third-party and core alike).
         self._register_core_api()
-        # 0.2.43: let each plugin contribute commands under its own namespace
-        # (gated by the same capability mechanism) and run its setup hook.
+        # 0.2.43's extension point; 0.2.61 unified the core API into it — the
+        # four core plugins flow through the SAME body, so they are gated,
+        # validated, and dispatched identically to third-party ones.
         self._register_plugin_api()
         self._emit_lifecycle("startup")
 
@@ -246,28 +253,56 @@ class Application:
         self.bridge.register_api(api)
         return self
 
-    def _register_core_api(self) -> None:
-        # 0.2.46: the dict + the capability filter live in core_api.py now
-        # (god-object split, G05 slice 2/3); this method is a thin delegate
-        # that builds the registry and applies the 0.2.41 group gate.
+    def _build_core_plugins(self) -> list[Any]:
+        """Instantiate the four first-party core plugins (0.2.61).
+
+        They are ORDINARY plugins over the same services the core API used:
+        the handler bodies are unchanged, only the registration path moved.
+        The command lists come from ``core_api.build_core_api_registry`` — the
+        single source of truth since 0.2.46 — split by prefix, so the two can
+        never drift apart (a test pins that the split reproduces the registry
+        exactly).
+        """
         registry = _core_api.build_core_api_registry(
             system=self.system,
             storage=self.storage,
             application_updater=self.application_updater,
         )
-        for name in _core_api.gate_names(registry, self._core_api):
-            self.bridge.register(name, registry[name])
+        by_prefix: dict[str, dict[str, Any]] = {t.name: {} for t in _core_plugins.CORE_PLUGIN_TYPES}
+        for full_name, handler in registry.items():
+            namespace, _, bare = full_name.partition(".")
+            target = by_prefix.get(namespace)
+            if target is None:
+                raise ValueError(f"核心命令 {full_name!r} 的名字空间不在核心插件集内")
+            target[bare] = handler
+        plugins: list[Any] = []
+        for kind in _core_plugins.CORE_PLUGIN_TYPES:
+            plugin = kind()
+            plugin._COMMANDS = tuple(by_prefix[kind.name].items())
+            plugins.append(plugin)
+        return plugins
+
+    def _register_core_api(self) -> None:
+        """Register the core API — now as first-party plugins (0.2.61).
+
+        Kept as the entry point the constructor calls (and the structure tests
+        inspect), but the dict of handlers is no longer registered here: the
+        registry builder in :mod:`core_api` stays the single source of truth,
+        and each command reaches the bridge through its plugin, exactly like a
+        third-party one.
+        """
+        self._core_plugins = self._build_core_plugins()
 
     def _register_plugin_api(self) -> None:
         """Register every plugin's commands under its namespaced capability group.
 
-        0.2.43: this is the extension point that was missing — third-party code
-        can now add an RPC surface without editing the framework. Gating is the
-        SAME mechanism as the core API (0.2.41): the plugin name is simply one
-        more capability group, so ``core_api=["storage", "tray"]`` enables the
-        core storage group plus the ``tray`` plugin and nothing else.
+        0.2.43's extension point; 0.2.61 unified the core API into it — the
+        four core plugins are handed to the same body, so they are gated,
+        validated, and dispatched identically to third-party ones. Gating is
+        the 0.2.41 mechanism (a group name is a dotted prefix): ``core_api=[]``
+        disables everything, ``core_api=["storage"]`` registers only that group.
         """
-        for plugin in self._plugins:
+        for plugin in getattr(self, "_core_plugins", []) + self._plugins:
             namespace = plugin_module.validate_plugin(plugin)
             plugin.setup(self)
             if self._core_api is not None and namespace not in self._core_api:
@@ -297,12 +332,21 @@ class Application:
 
     @property
     def plugins(self) -> tuple[Any, ...]:
-        """The registered plugins, in registration order (read-only view)."""
+        """The THIRD-PARTY plugins, in registration order (read-only view)."""
         return tuple(self._plugins)
 
     @property
+    def core_plugins(self) -> tuple[Any, ...]:
+        """The four first-party core plugins (0.2.61, "everything is a plugin").
+
+        Read-only view so an app can inspect the built-ins alongside its own
+        ``plugins`` — one place answers "what can this app do".
+        """
+        return tuple(getattr(self, "_core_plugins", []))
+
+    @property
     def plugin_names(self) -> tuple[str, ...]:
-        """The registered plugin namespaces, in registration order."""
+        """The registered third-party plugin namespaces, in registration order."""
         return tuple(self._plugin_names)
 
     # --- ASGI / server: delegated to server.py (separation of concerns) -----------

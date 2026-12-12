@@ -2,6 +2,39 @@
 
 # Changelog
 
+## 0.2.61 — Everything is a plugin：核心 API 四个内建组也变为官方插件（2026-12-12）
+
+**架构层对标（新的顶层规则）**：「任何功能都插件化，包括已有的功能」——此前
+`Application._register_core_api` 用一份硬编码字典注册四个核心组，并由 0.2.43
+的撞名守卫**保护**它们不被第三方覆盖。这意味着核心面是**内建**而不是**可插拔**。
+本轮把四组也变成普通的第一方插件，使框架自身的能力与用户扩展走**同一条**注册路径。
+
+**改动**：
+- 新增 `plugins/core.py`：`SystemPlugin` / `WindowPlugin` / `StoragePlugin` /
+  `ApplicationUpdatePlugin` 四个官方插件（`_CoreApiPlugin` 基类 + `_COMMANDS`），
+  全部继承 `Plugin`（setup 持 app、commands 暴露**裸名**、名称即命名空间）；
+- `application.py` 新增 `_build_core_plugins()`：
+  **仍由 `core_api.build_core_api_registry` 作为唯一事实来源**，按前缀切分给
+  各插件，再由 `_register_plugin_api` 统一注册——核心与第三方插件**同一注册
+  主体、同一门控、同一校验**（新增只读视图 `app.core_plugins`）；
+- **插件名规则放宽**（`plugin.py::_PLUGIN_NAME_RE`）：首字符仍须小写，但后续
+  字符允许大写——因为 `applicationUpdate` 自 0.2.41 起就是公开 RPC 面，
+  严格的「全小写 slug」会拒绝框架自己的插件；**首字符大写仍拒绝**
+  （`Tray`）、点号仍拒绝（有判据钉住）。
+
+**行为不变**：18 条核心命令与 0.2.61 之前逐字节一致（registry 派生方式证明），
+门控语义、包封格式全部保持。既有全部 959 判据零改动仍全绿。
+
+**测试**（`tests/test_core_api_plugins.py` 16 条判据，RED→GREEN，变异自证）：
+split-by-prefix **精确复刻** registry（含 `handler == registry[name]`——
+`==` 不是 `is`，绑定方法每次访问都是新对象）、四插件是 `Plugin` 子类且裸名
+无点、**`applicationUpdate` 骆驼名可接受**（首字母大写/点号仍拒）、
+核心插件在 `app.core_plugins` 可见且与第三方共存、**第三方 plugin 蹲占核心组
+仍被拒**（0.2.43 守卫不弱）、`core_api=["storage"]` 只注册 storage 且另外三组
+**完全不在 bridge.methods**、四组之外还剩 18 条命令。
+
+全量：`959 passed, 2 skipped`（0.2.60 基线）→ 加 16 条后 `975 passed, 2 skipped`。
+
 ## 0.2.60 — 第四个官方插件 `ShortcutPlugin`（全局快捷键；首个可选依赖的插件）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `global-shortcut` 让应用注册**系统级**热键

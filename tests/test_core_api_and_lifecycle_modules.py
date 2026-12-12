@@ -149,15 +149,25 @@ def test_known_lifecycle_events_documented():
 # --- the delegates are delegates, not copies ------------------------------
 
 def test_application_no_longer_owns_the_dict(settings):
-    """The 18-entry dict lives in core_api now; Application is a thin caller."""
-    import fasthtml_desktop.application as app_mod
-    src = app_mod.Application._register_core_api.__doc__ or ""
+    """The single source of truth stayed in core_api.py, not application.py.
+
+    0.2.61 moved the split-by-prefix step into ``_build_core_plugins``; the
+    structural assertion applies to THAT method now.
+    """
     import inspect
-    code = inspect.getsource(app_mod.Application._register_core_api)
+    import pathlib
+
+    import fasthtml_desktop.application as app_mod
+
+    code = inspect.getsource(app_mod.Application._build_core_plugins)
     assert "system.getAppInfo" not in code, \
-        "_register_core_api must NOT contain the dict inline (moved to core_api)"
+        "the command dict must NOT be inlined in _build_core_plugins either"
     assert "build_core_api_registry" in code, \
-        "_register_core_api must delegate to the module-level builder"
+        "_build_core_plugins must derive the commands from the module builder"
+
+    src = pathlib.Path(app_mod.__file__).read_text(encoding="utf-8")
+    assert "system.getAppInfo" not in src, \
+        "the command dict must not exist in application.py at all"
 
 
 def test_application_no_longer_owns_the_event_loop(settings):

@@ -38,9 +38,17 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Mapping
 
-# A plugin name becomes a capability-group prefix and part of an RPC method
-# name, so keep it to one lowercase slug segment.
-_PLUGIN_NAME_RE = re.compile(r"[a-z][a-z0-9_-]*\Z")
+# 0.2.43: a plugin name becomes the RPC prefix, the capability group AND the
+# event routing key. It starts with a lowercase letter and contains
+# lowercase/uppercase letters, digits, underscore and hyphen.
+#
+# 0.2.61 widened the "second char onwards" rule to allow UPPERCASE: the core
+# plugin ``ApplicationUpdatePlugin`` registers under the camelCase group
+# ``applicationUpdate`` (a public RPC surface since 0.2.41 — renaming it would
+# break every app), so a strict lowercase slug rule would refuse the
+# framework's own plugin. The FIRST letter stays lowercase: that keeps names
+# unambiguous as "namespace prefix" and rejects the accidental ``Tray``.
+_PLUGIN_NAME_RE = re.compile(r"[a-z][a-zA-Z0-9_-]*\Z")
 _MAX_NAME = 64
 
 

@@ -88,6 +88,27 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.61（2026-12-12）— Everything is a plugin：核心 API 四个内建组也变为官方插件
+
+**对标发现（新的顶层规则）**：「任何功能都插件化，包括已有的功能」——此前
+`Application._register_core_api` 用硬编码字典注册四个核心组，并由 0.2.43 的
+撞名守卫**保护**它们不被第三方覆盖。核心面是**内建**而不是**可插拔**。
+
+**本轮改动**：新增 `plugins/core.py` 的四个官方插件；`_build_core_plugins()`
+**仍由 `core_api.build_core_api_registry` 作为唯一事实来源**，按前缀切分后
+交 `_register_plugin_api` 统一注册——核心与第三方插件**同一注册主体、同一门控、
+同一校验**（新增 `app.core_plugins` 视图）。插件名规则放宽为「首字符小写、
+后续可大写」（`applicationUpdate` 自 0.2.41 起就是公开 RPC 面，全小写规则会
+拒绝框架自己的插件；首字母大写/点号仍拒）。
+
+**行为不变**：18 条核心命令与 0.2.61 之前逐字节一致（registry 派生方式证明），
+既有全部 959 判据零改动仍全绿。
+
+**判据**：`tests/test_core_api_plugins.py` 16 条（含 split-by-prefix 精确复刻
+registry、第三方蹲占核心组仍拒、门控语义不变）。
+**差距变化**：`gap_open` 仍为 0（深化项），「Everything is a plugin」由**仅
+第三方**扩为**含框架内建能力**。
+
 ### 0.2.60（2026-12-12）— 生态深化：第四个官方插件（全局快捷键，首个可选依赖插件）
 
 **对标发现（生态位）**：Tauri 的 `global-shortcut` 注册系统级热键。
