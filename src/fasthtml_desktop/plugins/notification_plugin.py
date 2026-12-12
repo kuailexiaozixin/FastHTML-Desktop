@@ -90,13 +90,23 @@ class NotificationPlugin(Plugin):
     # --- commands ---------------------------------------------------------------------------
 
     def _capability(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        """Report whether this machine can actually raise a notification."""
+        """Report whether this machine can actually raise a notification.
+
+        0.2.114: ``actions`` reports whether the backend can also RETURN a
+        button click (only ``linux-notify-send`` can — ``--wait`` prints the
+        chosen action id). The Windows toast and the macOS AppleScript routes
+        are fire-and-forget mechanisms with no click channel; reporting
+        ``actions: False`` there is the same honesty this plugin applies to
+        the backend itself.
+        """
         backend = self._backend()
-        return {"available": bool(backend), "backend": backend}
+        return {"available": bool(backend), "backend": backend,
+                "actions": backend == "linux-notify-send"}
 
     def _send(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         title = kwargs.get("title", args[0] if args else None)
         body = kwargs.get("body", args[1] if len(args) > 1 else "")
+        actions = kwargs.get("actions")          # 0.2.114
         # 0.2.59: an explicit message beats the bridge's generic one.
         if not isinstance(title, str) or not title.strip():
             raise BridgeError(
@@ -108,6 +118,7 @@ class NotificationPlugin(Plugin):
             raise BridgeError(
                 "INVALID_PARAMS", f"notify.send 的 body 必须是字符串，得到 {type(body).__name__}"
             )
+        parsed_actions = _validate_actions(actions)
 
         backend = self._backend()
         if not backend:
@@ -117,12 +128,27 @@ class NotificationPlugin(Plugin):
                 "osascript、Linux 需 notify-send/libnotify）；已在"
                 " notify.capability 中如实报告",
             )
+        # 0.2.114: only the Linux route can report a click. Asking the others
+        # for buttons would silently drop them — the exact failure this
+        # plugin exists to avoid — so refuse diagnosably instead.
+        if parsed_actions and backend != "linux-notify-send":
+            raise BridgeError(
+                "NOTIFY_ACTIONS_UNSUPPORTED",
+                f"当前后端（{backend}）无法回报通知按钮点击；"
+                "动作按钮仅 Linux notify-send 支持（见 notify.capability 的 actions 字段）",
+            )
 
-        argv = _render_command(backend, title=title.strip(), body=body)
+        argv = _render_command(backend, title=title.strip(), body=body,
+                               actions=parsed_actions)
         if argv is None:  # pragma: no cover - guarded by _backend above
             raise BridgeError("NOTIFY_BACKEND_MISSING", f"未知通知后端: {backend}")
-        self._run_command(argv)
-        return {"sent": True, "backend": backend}
+        stdout = self._run_command(argv)
+        chosen = None
+        if parsed_actions:
+            token = stdout.strip()
+            if token in {a["id"] for a in parsed_actions}:
+                chosen = token
+        return {"sent": True, "backend": backend, "action": chosen}
 
 
 def _find(executable: str) -> bool:
@@ -132,13 +158,83 @@ def _find(executable: str) -> bool:
     return shutil.which(executable) is not None
 
 
-def _render_command(backend: str, *, title: str, body: str) -> list[str] | None:
-    """The argument vector that raises one notification on *backend*."""
+def _validate_actions(raw: Any) -> list[dict[str, str]]:
+    """Validate the optional ``actions`` list (0.2.114): 0..3 {id, title} entries.
+
+    ``None`` (and an empty list) mean "no actions". Anything else malformed is
+    ``INVALID_PARAMS`` naming the field — a public API boundary, so this
+    fails BEFORE any backend is touched. Ids may not contain ``=`` or
+    whitespace: the Linux mechanism joins id and label with ``=``.
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise BridgeError(
+            "INVALID_PARAMS",
+            f"notify.send 的 actions 必须是数组，得到 {type(raw).__name__}",
+        )
+    if len(raw) > 3:
+        raise BridgeError(
+            "INVALID_PARAMS",
+            f"notify.send 的 actions 最多 3 个（桌面通知的按钮上限），得到 {len(raw)} 个",
+        )
+    parsed: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, Mapping):
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"notify.send 的 actions[{index}] 必须是对象 {{id, title}}，得到 {entry!r}",
+            )
+        action_id = entry.get("id")
+        title = entry.get("title")
+        if not isinstance(action_id, str) or not action_id.strip():
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"notify.send 的 actions[{index}].id 必须是非空字符串，得到 {action_id!r}",
+            )
+        if "=" in action_id or any(ch.isspace() for ch in action_id):
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"notify.send 的 actions[{index}].id 不能含 '=' 或空白，得到 {action_id!r}",
+            )
+        if not isinstance(title, str) or not title.strip():
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"notify.send 的 actions[{index}].title 必须是非空字符串，得到 {title!r}",
+            )
+        if action_id in seen:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"notify.send 的 actions 存在重复 id: {action_id!r}",
+            )
+        seen.add(action_id)
+        parsed.append({"id": action_id, "title": title})
+    return parsed
+
+
+def _render_command(backend: str, *, title: str, body: str,
+                    actions: list[dict[str, str]] | None = None) -> list[str] | None:
+    """The argument vector that raises one notification on *backend*.
+
+    0.2.114: with *actions* (Linux only — the only route that can report a
+    click), notify-send gains ``--wait`` plus one ``-A id=label`` per action;
+    the chosen id comes back on stdout. The other backends never reach this
+    with actions (send refuses first), so their branches ignore the parameter.
+    """
     # 注入防御：标题/正文绝不直接进模板字符串——它们由单引号包裹并经
     # ApplenScript/PowerShell 各自的转义规则处理。Linux 的 notify-send 把整段
     # 作为单一 argv 传入，本就无模板展开面。
     if backend == "linux-notify-send":
-        return ["notify-send", title, body] if body else ["notify-send", title]
+        argv = ["notify-send"]
+        if actions:
+            argv.append("--wait")
+            for action in actions:
+                argv += ["-A", f"{action['id']}={action['title']}"]
+        argv.append(title)
+        if body:
+            argv.append(body)
+        return argv
     if backend == "macos-applescript":
         # 'display notification "body" with title "title"' — double quotes are the
         # shell-escape boundary inside the AppleScript string literal.

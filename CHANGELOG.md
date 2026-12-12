@@ -2804,3 +2804,27 @@ JS 侧拿到 `download` 返回就知道成功，但纯事件驱动（另起进�
 全量：`1573 passed, 2 skipped`（0.2.112 基线）→ 加 11 条后 `1582 passed, 2 skipped`。
 
 ## 0.2.112
+## 0.2.114 — `notify.send` 动作按钮（深化：点击可回报，诚实按平台）（2026-12-12）
+
+**生态位深化**：Tauri 的 notification 插件支持动作按钮；我们的 notify 此前是
+纯即发即弃——应用无法在通知上放「批准/拒绝」这类操作。补齐，但**严格遵循本
+插件「不静默吞」的创始原则**：只有真的能回报点击的后端才接受按钮：
+
+- `notify.send {title, body?, actions?: [{id, title}]}`（1–3 个，id 不得含
+  `=`/空白——Linux 的 `id=label` 拼接格式要求，重复 id 拒绝）；
+- Linux（notify-send `--wait -A id=label`）：阻塞到点击/关闭，stdout 的
+  被选 id 回报为 `action` 字段（关闭无输出 → `action: null`）；
+- Windows/macOS 后端机制无点击回路 → **`NOTIFY_ACTIONS_UNSUPPORTED`**
+  显式拒绝（在任何子进程运行之前），不静默丢按钮——本插件 0.2.59 起的
+  诚实原则在动作面上的直接延伸；
+- `notify.capability` 新增 `actions` 布尔（仅 linux-notify-send 为 true）；
+- 无 actions 时返回形状不变（新增恒有 `action` 键为 null，属加法）。
+
+**测试**（`tests/test_notification_plugin.py` +15 条判据，RED→GREEN，行为变异自证）：
+Linux 点击回报 id（argv 含 `--wait` 与 `-A id=label`）；关闭回报 null；
+无 actions 不带 `--wait`；Windows/macOS 拒绝且零子进程；capability 三后端 +
+不可用四态 actions 字段；坏 actions 参数化 10 形态全拒且零运行。
+
+全量：`1582 passed, 2 skipped`（0.2.113 基线）→ 加 15 条后 `1597 passed, 2 skipped`。
+
+## 0.2.113

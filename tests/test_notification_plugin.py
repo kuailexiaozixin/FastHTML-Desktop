@@ -98,24 +98,28 @@ def windows_backend(monkeypatch):
 def test_capability_reports_linux_backend(app, linux_backend):
     cap = _call(app, "notify.capability")
     assert cap["ok"], cap
-    assert cap["data"] == {"available": True, "backend": "linux-notify-send"}, cap
+    # 0.2.114: only the Linux route can report a button click (--wait).
+    assert cap["data"] == {"available": True, "backend": "linux-notify-send",
+                           "actions": True}, cap
 
 
 def test_capability_reports_macos_backend(app, macos_backend):
     cap = _call(app, "notify.capability")
     assert cap["data"]["backend"] == "macos-applescript", cap
+    assert cap["data"]["actions"] is False, cap
 
 
 def test_capability_reports_windows_backend(app, windows_backend):
     cap = _call(app, "notify.capability")
     assert cap["data"]["backend"] == "windows-toast", cap
+    assert cap["data"]["actions"] is False, cap
 
 
 def test_capability_reports_unavailable(app, monkeypatch):
     monkeypatch.setattr(np_mod, "_find", lambda exe: False)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     cap = _call(app, "notify.capability")
-    assert cap["data"] == {"available": False, "backend": ""}, cap
+    assert cap["data"] == {"available": False, "backend": "", "actions": False}, cap
 
 
 # --- send --------------------------------------------------------------------------------
@@ -225,6 +229,91 @@ def test_none_body_is_treated_as_empty(app, linux_backend, monkeypatch):
     out = _call(app, "notify.send", {"title": "ok", "body": None})
     assert out["ok"], out
     assert seen["argv"] == ["notify-send", "ok"], seen
+
+
+# --- action buttons (0.2.114): Linux reports the click; others refuse honestly -----------
+
+def test_linux_send_with_action_reports_the_clicked_id(app, linux_backend, monkeypatch):
+    seen = {}
+
+    def _fake_run(argv, **kw):
+        seen.update(argv=argv)
+        return _Result(stdout=b"approve\n")
+
+    monkeypatch.setattr(np_mod.subprocess, "run", _fake_run)
+    out = _call(app, "notify.send", {
+        "title": "部署完成？",
+        "actions": [{"id": "approve", "title": "批准"},
+                    {"id": "reject", "title": "拒绝"}],
+    })
+    assert out["ok"], out
+    assert out["data"] == {"sent": True, "backend": "linux-notify-send",
+                           "action": "approve"}, out
+    assert "--wait" in seen["argv"], seen
+    assert "approve=批准" in seen["argv"] and "reject=拒绝" in seen["argv"], seen
+
+
+def test_linux_send_with_actions_dismissed_reports_no_action(app, linux_backend, monkeypatch):
+    """notify-send prints nothing when the notification is closed: action=None."""
+    monkeypatch.setattr(np_mod.subprocess, "run",
+                        lambda argv, **kw: _Result(stdout=b""))
+    out = _call(app, "notify.send", {
+        "title": "T", "actions": [{"id": "ok", "title": "好的"}]})
+    assert out["ok"] and out["data"]["action"] is None, out
+
+
+def test_linux_send_without_actions_still_blocks_on_nothing(app, linux_backend, monkeypatch):
+    """No actions requested: plain fire-and-forget argv, action key present-null."""
+    seen = {}
+
+    def _fake_run(argv, **kw):
+        seen.update(argv=argv)
+        return _Result()
+
+    monkeypatch.setattr(np_mod.subprocess, "run", _fake_run)
+    out = _call(app, "notify.send", {"title": "T"})
+    assert out["data"] == {"sent": True, "backend": "linux-notify-send",
+                           "action": None}, out
+    assert "--wait" not in seen["argv"], seen
+
+
+@pytest.mark.parametrize("backend_fixture", ["windows_backend", "macos_backend"])
+def test_actions_on_a_non_reporting_backend_are_refused(app, backend_fixture, monkeypatch, request):
+    """Asking a fire-and-forget backend for buttons must fail diagnostically,
+    never silently drop the buttons (this plugin's founding honesty rule)."""
+    request.getfixturevalue(backend_fixture)
+    ran = []
+    monkeypatch.setattr(np_mod.subprocess, "run",
+                        lambda argv, **kw: ran.append(argv) or _Result())
+    monkeypatch.setattr(np_mod, "_find", lambda exe: True)
+    out = _call(app, "notify.send", {
+        "title": "T", "actions": [{"id": "ok", "title": "好的"}]})
+    assert out["ok"] is False, out
+    assert out["error"]["code"] == "NOTIFY_ACTIONS_UNSUPPORTED", out
+    assert ran == [], "no subprocess may run for an unsupported request"
+
+
+@pytest.mark.parametrize("bad", [
+    "approve",                                            # not a list
+    [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}],  # duplicate id
+    [{"id": "a=b", "title": "A"}],                        # '=' in id breaks id=label
+    [{"id": "a b", "title": "A"}],                        # whitespace in id
+    [{"id": "", "title": "A"}],                           # empty id
+    [{"id": "a", "title": ""}],                           # empty title
+    [{"id": "a"}],                                        # missing title
+    [{"title": "A"}],                                     # missing id
+    ["approve"],                                          # entry not a dict
+    [{"id": "1", "title": "1"}, {"id": "2", "title": "2"},
+     {"id": "3", "title": "3"}, {"id": "4", "title": "4"}],  # > 3 actions
+])
+def test_bad_actions_are_invalid_params(app, linux_backend, monkeypatch, bad):
+    ran = []
+    monkeypatch.setattr(np_mod.subprocess, "run",
+                        lambda argv, **kw: ran.append(argv) or _Result())
+    out = _call(app, "notify.send", {"title": "T", "actions": bad})
+    assert out["ok"] is False and out["error"]["code"] == "INVALID_PARAMS", (bad, out)
+    assert "actions" in out["error"]["message"], out["error"]
+    assert ran == [], "validation happens before any backend runs"
 
 
 # --- capability gating -------------------------------------------------------------------

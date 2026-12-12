@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.114（2026-12-12）— `notify.send` 动作按钮（深化：点击可回报，诚实按平台）
+
+**对标发现（生态位深化）**：Tauri 的 notification 插件支持动作按钮；
+我们的 notify 是纯即发即弃，应用无法在通知上放操作。
+
+**本轮改动**：`actions: [{id, title}]`（1–3 个）；仅 Linux
+（notify-send `--wait -A`）能回报点击；Windows/macOS 显式拒绝
+（`NOTIFY_ACTIONS_UNSUPPORTED`，不静默丢按钮）；capability 如实报告
+`actions` 属性。
+
+**判据**：`tests/test_notification_plugin.py` +15 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.113（2026-12-12）— `dialog.openFile` 取消语义（深化）
 
 **对标发现（生态位深化）**：文件对话框取消后返回空数组，与「选了零个」
