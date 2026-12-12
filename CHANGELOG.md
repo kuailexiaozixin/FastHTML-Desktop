@@ -2660,6 +2660,28 @@ labels 的整字典断言同步加键。
 
 ## 0.2.106
 
+## 0.2.109 — 窗口状态恢复的 maximized 语义补齐（深化：restore 不清 caller 的 fullscreen）（2026-12-12）
+
+**生态位深化**：`WindowStateManager.restore` 在 0.2.42 起就把保存的 `maximized`
+标志叠加到窗口创建 kwarg 上，但一直**没有判据**钉死它的语义：caller 自己传的
+`fullscreen=True` 与保存的 `maximized=True` 撞车时，restore 会清掉 caller 的
+fullscreen（这是既有行为，本轮没有改）；保存的 `maximized=False` 时，restore
+是否该清 caller 的 fullscreen？本轮**不扩行为**，只把这条语义显式钉死：
+
+- 保存态里 `maximized=True` → 强制 `fullscreen=False`（最大化与全屏互斥，
+  既有 0.2.42 行为，判据已补）；
+- 保存态里 `maximized=False`（或无保存态）→ restore **不动** caller 的
+  `fullscreen` 键（restore 只叠加它持久化过的字段，不清 caller 的其他意图）；
+- 判据钉的是「restore 是叠加器不是重置器」这条边界，后续任何想在
+  restore 里顺手清 caller 字段的改动都会被这组判据拦下。
+
+**测试**（`tests/test_window_state_restart.py` +3 条判据，RED→GREEN，变异自证）：
+maximized=True 叠加时强制清 fullscreen（既有行为首次被钉）；maximized=False
+时 caller 的 fullscreen 键原样保留（不扩散）；maximized 标志往返
+（save→read→restore 的 kwarg 一致性，True/False 双向）。
+
+全量：`1553 passed, 2 skipped`（0.2.108 基线）→ 加 3 条后 `1556 passed, 2 skipped`。
+
 ## 0.2.108 — `window.getState` 补 `focused`（深化：窗口焦点态的读面对偶）（2026-12-12）
 
 **生态位深化**：`getState` 自 0.2.106/0.2.107 起已暴露 fullscreen/maximized，

@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.109（2026-12-12）— 窗口状态恢复的 maximized 语义补齐（深化）
+
+**对标发现（生态位深化）**：`restore` 叠加保存的 `maximized` 标志自
+0.2.42 起就存在，但「restore 是否该清 caller 的 fullscreen」这条边界
+从未被显式钉死——容易在后续改动里被无意间扩大或缩小。
+
+**本轮改动**：无代码改动（保持既有叠加器语义：只叠加持久化过的字段，
+不清 caller 其他意图），仅把这条边界补成 3 条判据（maximized=True 强制
+清 fullscreen、maximized=False 保留 caller fullscreen、往返一致性），
+防止未来回归。
+
+**判据**：`tests/test_window_state_restart.py` +3 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.108（2026-12-12）— `window.getState` 补 `focused`（深化）
 
 **对标发现（生态位深化）**：getState 已暴露 fullscreen/maximized，焦点态

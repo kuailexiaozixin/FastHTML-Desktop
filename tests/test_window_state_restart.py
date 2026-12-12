@@ -73,6 +73,39 @@ def test_maximized_state_survives_restart_and_clears_fullscreen(settings):
     assert kw["maximized"] is True and kw["fullscreen"] is False, kw
 
 
+def test_non_maximized_save_does_not_touch_a_caller_fullscreen_flag(settings):
+    """A saved NON-maximized window must not clear the caller's fullscreen kwarg
+    (restore only overlays what it persisted; it never clears unrelated flags)."""
+    app1 = _restarted_app(settings)
+    app1._window_state_manager.save(_window(maximized=False))
+
+    app2 = _restarted_app(settings)
+    kw: dict = {"width": 800, "height": 600, "fullscreen": True}
+    app2._window_state_manager.restore(_screen(), kw)
+    assert kw["fullscreen"] is True, kw     # the caller's intent is untouched
+    assert "maximized" not in kw or kw["maximized"] is False
+
+
+def test_maximized_flag_round_trips_through_the_manager(settings):
+    """save(maximized=True) -> read() -> restore() sets kwarg maximized True."""
+    app = _restarted_app(settings)
+    manager = app._window_state_manager
+    manager.save(_window(maximized=True))
+    assert manager.read()["maximized"] is True
+    kw: dict = {}
+    manager.restore(_screen(), kw)
+    assert kw.get("maximized") is True, kw
+
+
+def test_non_maximized_round_trip_leaves_maximized_absent(settings):
+    app = _restarted_app(settings)
+    manager = app._window_state_manager
+    manager.save(_window(maximized=False))
+    kw: dict = {}
+    manager.restore(_screen(), kw)
+    assert kw.get("maximized") in (None, False), kw
+
+
 def test_saved_state_is_really_on_disk(settings):
     """A brand-new JsonStorage over the same file sees the saved geometry."""
     app1 = _restarted_app(settings)
