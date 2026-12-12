@@ -32,6 +32,7 @@ registration into the plugin protocol, not a behaviour change.
 """
 from __future__ import annotations
 
+import threading
 from typing import Any, Mapping
 
 from ..plugin import Plugin
@@ -67,7 +68,64 @@ class StoragePlugin(_CoreApiPlugin):
 
 
 class ApplicationUpdatePlugin(_CoreApiPlugin):
+    """The updater group, plus optional scheduled checks (0.2.87).
+
+    When a check interval is configured (constructor ``check_interval_s``
+    wins, else ``[applicationUpdate] checkIntervalSeconds``), a daemon thread
+    periodically runs ``applicationUpdater.check()`` and emits
+    ``applicationUpdate.available`` through the bridge whenever an update is
+    found. The ``closing`` lifecycle event stops the thread, and a gated-out
+    group never schedules (the same least-privilege rule as its commands).
+    With no interval configured (the default), behaviour is exactly the
+    pre-0.2.87 manual check.
+    """
+
     name = "applicationUpdate"
+
+    def __init__(self, check_interval_s: float | None = None) -> None:
+        self._check_interval_s = check_interval_s
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._interval_s: float = 0.0
+
+    def setup(self, app: Any) -> None:
+        super().setup(app)
+        # Respect the capability gate: a gated-out group must not schedule.
+        core_api = getattr(app, "_core_api", None)
+        if core_api is not None and "applicationUpdate" not in core_api:
+            return
+        interval: float = 0.0
+        if self._check_interval_s is not None:
+            interval = float(self._check_interval_s)
+        else:
+            raw = getattr(getattr(app.settings, "application_update", None),
+                          "check_interval_seconds", 0) or 0
+            try:
+                interval = float(raw)
+            except (TypeError, ValueError):
+                interval = 0.0
+        if interval > 0:
+            self._interval_s = interval
+            self._thread = threading.Thread(
+                target=self._schedule_loop, daemon=True,
+                name="fasthtml-update-checker")
+            self._thread.start()
+
+    def _schedule_loop(self) -> None:
+        while not self._stop.wait(self._interval_s):
+            try:
+                result = self._app.application_updater.check()
+            except Exception:
+                continue    # a failed poll must never kill the scheduler
+            if isinstance(result, Mapping) and result.get("code") == 0:
+                try:
+                    self._app.bridge.emit("applicationUpdate.available", dict(result))
+                except Exception:
+                    pass    # emit failures never kill the scheduler either
+
+    def on_event(self, event: str, *args: Any) -> None:
+        if event == "closing":
+            self._stop.set()
 
 
 #: The four core plugins in the order they register (stable for tests/docs).

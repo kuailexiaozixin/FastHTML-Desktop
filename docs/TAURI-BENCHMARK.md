@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.87（2026-12-12）— 更新器定时检查（深化：后台查新版 emit）
+
+**对标发现（生态位深化）**：此前更新检查只能 UI 主动调；用户不打开
+设置页永远不知道有新版。Tauri updater 支持后台检查。
+
+**本轮改动**：`ApplicationUpdatePlugin` 的调度线程（`checkIntervalSeconds`
+>0 才启，closing 停，门控排除不调度）；有新版 emit
+`applicationUpdate.available`；检查抛错跳过本轮存活。
+
+**判据**：`tests/test_update_scheduling.py` 12 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.86（2026-12-12）— 窗口状态跨重启端到端验证（深化）
 
 **对标发现（验证深化）**：窗口几何持久化此前只有单元级判据，「真正重启后

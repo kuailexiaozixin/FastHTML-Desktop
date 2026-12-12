@@ -2,6 +2,28 @@
 
 # Changelog
 
+## 0.2.87 — 更新器定时检查（深化：后台周期查新版并 emit）（2026-12-12）
+
+**生态位深化**：此前更新检查只能由 UI 主动调 `applicationUpdate.check()`——
+应用开机后有没有新版，用户不打开设置页就永远不知道。Tauri 的 updater
+支持后台检查。本轮加调度（默认关闭，零行为变化）：
+
+- `[applicationUpdate] checkIntervalSeconds`（新键，0=禁用默认）>0 时，
+  `ApplicationUpdatePlugin` 的 daemon 线程周期性跑 `check()`，有新版时
+  emit `applicationUpdate.available`（结果 dict 原样透传，含 channel）；
+- 首次检查在**一个间隔之后**（启动不惊群）；`closing` 停线程；
+- **门控尊重**：组被 gate 掉时根本不调度（最小权限与命令面一致）；
+- 检查抛错跳过本轮、调度存活；emit 失败也不杀调度器；
+- 构造参数 `check_interval_s` 覆盖设置（测试缝）。
+
+**测试**（`tests/test_update_scheduling.py` 12 条判据，RED→GREEN，变异自证）：
+settings 解析四态（值/默认禁用/负数拒/非整数拒）+ _KNOWN_TABLES 同步；
+无间隔无线程；有更新时 emit（channel 透传断言）；已最新不发；
+**更新器抛错后调度存活并在下轮发出**；closing 停线程且停后零调用（join 后断言）；
+门控排除时不调度；设置端到端接线（3600 秒间隔真的起线程）。
+
+全量：`1403 passed, 2 skipped`（0.2.86 基线）→ 加 12 条后 `1415 passed, 2 skipped`。
+
 ## 0.2.86 — 窗口状态跨重启端到端验证（深化：几何持久化的完整重启证明）（2026-12-12）
 
 **验证深化**：0.2.42/0.2.45 已为窗口状态持久化做了单元级判据，但「真正重启后

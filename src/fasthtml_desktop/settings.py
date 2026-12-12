@@ -54,7 +54,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     "development": frozenset({"port"}),
     "storage": frozenset({"filename"}),
     "application": frozenset({"singleInstance"}),
-    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey", "channel"}),
+    "applicationUpdate": frozenset({"enabled", "releaseUrl", "publicKey", "channel", "checkIntervalSeconds"}),
     "compatibility": frozenset({"pythonApi", "javascriptApi", "dataSchema"}),
     "framework": frozenset({"python", "javascript", "channel", "releaseUrl"}),
     "python": frozenset({"modules"}),
@@ -184,6 +184,11 @@ class ApplicationUpdateSettings:
     # believing you are on beta is the worst silent failure, so a missing
     # placeholder is a hard error, never a fallback.
     channel: str = ""
+    # 0.2.87: scheduled update checks, in SECONDS. 0 (the default) disables
+    # scheduling entirely — checks happen only when the UI calls
+    # applicationUpdate.check(). >0 runs ApplicationUpdater.check() on a
+    # daemon thread at that cadence and emits applicationUpdate.available.
+    check_interval_seconds: int = 0
 
 
 @dataclass(frozen=True)
@@ -442,6 +447,12 @@ class Settings:
             raise SettingsError(
                 f"[applicationUpdate] channel 只能含字母、数字、下划线和连字符，得到 {update_channel!r}"
             )
+        # 0.2.87: scheduled-check interval (seconds; 0 = disabled).
+        check_interval_seconds = _integer(
+            updates.get("checkIntervalSeconds", 0), "applicationUpdate.checkIntervalSeconds")
+        if check_interval_seconds < 0:
+            raise SettingsError(
+                f"[applicationUpdate] checkIntervalSeconds 必须是非负整数，得到 {check_interval_seconds}")
         compatibility = _table(raw, "compatibility")
         framework = _table(raw, "framework")
         python = _table(raw, "python")
@@ -522,7 +533,9 @@ class Settings:
                 # wrapping newlines); anything else is rejected by the downloader.
                 public_key=str(updates.get("publicKey", "")).strip(),
                 # 0.2.82: update channel (validated above at load time).
-                channel=update_channel),
+                channel=update_channel,
+                # 0.2.87: scheduled-check interval (0 = disabled).
+                check_interval_seconds=check_interval_seconds),
             compatibility=CompatibilitySettings(
                 python_api=_required_text(compatibility, "pythonApi", "[compatibility]"),
                 javascript_api=_required_text(compatibility, "javascriptApi", "[compatibility]"),
