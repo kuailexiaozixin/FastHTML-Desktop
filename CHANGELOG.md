@@ -3512,3 +3512,30 @@ golden/上下文同步，RED→GREEN，变异自证）：spec hidden 含 `pynput
 全量：`1749 → 1750 passed, 2 skipped`。
 
 ## 0.2.139
+## 0.2.141 — JS 侧获得 Python 桥就绪信号 `bridge.ready`（2026-12-13）
+
+**生态位深化（pywebview/fasthtml 联调）**：`forge.ready()` 只等 `pywebviewready`
+DOM 事件——那只说明 `window.pywebview.api` 已存在，**不说明 Python 侧桥已装配
+（插件 setup / storage 初始化 / 方法注册完成）**。页面可能早调或盲等。本轮补
+Python → JS 的前向就绪信号。
+
+**改动**：
+- `Bridge.readiness()` 返回 `{"ready": true, "methods": N}`（方法集规模）；
+- `JavascriptAPI.ready()` 暴露给页面（`window.pywebview.api.ready()`）；
+- `runners.create_window` 在窗口 `shown` 后发 `bridge.ready`
+  （js_api 已挂、bridge 已有 window；**shown 前零发送**）；
+- `Application._emit_bridge_ready()` 走 `bridge.emit` 的既有安全语义：
+  窗口拆除中抛错也不进事件循环（0.2.30/0.2.31 纪律）；
+- 页面可用 `forge.on('bridge.ready', cb)` 消费；旧页面不监听也不受影响。
+
+**测试**（`tests/test_bridge_ready_signal.py` 4 条，RED→GREEN，变异自证）：
+readiness 方法数、JavascriptAPI 暴露、runner shown 后恰好发一次且 shown 前
+零发送、坏窗口 evaluate_js 抛错不炸启动。变异自证：摘除 runner 信号 →
+shown 判据红；恢复后零残留。
+
+**浏览器前后验证**：本轮改运行时桥接线，UI 面不涉及；用同一应用实例前后各跑一次
+浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML CDN 的既有提示）。
+
+全量：`1750 → 1754 passed, 2 skipped`。
+
+## 0.2.140

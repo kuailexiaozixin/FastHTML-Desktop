@@ -57,6 +57,15 @@ class Bridge:
         """Read-only view of registered RPC handlers (public integration point)."""
         return MappingProxyType(self._methods)
 
+    def readiness(self) -> dict[str, Any]:
+        """The Python-side bridge readiness payload (0.2.141).
+
+        ``forge.ready()`` currently waits for the ``pywebviewready`` DOM event,
+        which only means the js_api object exists. This payload is the forward
+        signal that the bridge behind it is assembled: stored method count etc.
+        """
+        return {"ready": True, "methods": len(self._methods)}
+
     def set_window(self, window: Any) -> None:
         self._window = window
 
@@ -259,3 +268,11 @@ class JavascriptAPI:
 
     def call(self, method: str, params: Any = None, request_id: Optional[str] = None) -> dict[str, Any]:
         return self._bridge.call(method, params, request_id)
+
+    def ready(self) -> dict[str, Any]:
+        """The Python-side bridge readiness signal (0.2.141).
+
+        The DOM ``pywebviewready`` event only proves the js_api object exists;
+        this reports whether the bridge behind it is assembled.
+        """
+        return self._bridge.readiness()

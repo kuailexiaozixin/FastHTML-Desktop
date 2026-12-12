@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.141（2026-12-13）— JS 侧获得 Python 桥就绪信号 `bridge.ready`
+
+**生态位深化**：`forge.ready()` 只等 `pywebviewready` DOM 事件，不说明 Python
+侧桥已装配。本轮补 Python → JS 前向信号：`Bridge.readiness`、
+`JavascriptAPI.ready`、runner 在 shown 后发 `bridge.ready`；坏窗口不炸启动。
+
+**判据**：`tests/test_bridge_ready_signal.py` 4 条。
+**差距变化**：`gap_open=0`；桥启动时序正确性加深。
+
 ### 0.2.140（2026-12-13）— `create_spec` 接入 hidden-import 预体检
 
 **0.2.139 接线下一步**：`pkg/preflight.py` 只是诊断模块，并未真正影响 spec——

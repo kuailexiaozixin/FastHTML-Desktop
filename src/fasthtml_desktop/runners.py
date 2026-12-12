@@ -88,6 +88,11 @@ def create_window(app: Any, webview: Any, *, dev: bool = False,
     app.bridge.set_window(app.window)
     app.window.events.shown += app._on_shown
     app.window.events.shown += lambda *_: app._emit_lifecycle("shown")
+    # 0.2.141: tell the PAGE that the Python bridge itself is ready. The DOM
+    # pywebviewready event only proves window.pywebview.api exists; this says
+    # the bridge has its window and its method set is assembled. It rides the
+    # same shown event (fire-and-forget — a closing window must not crash this).
+    app.window.events.shown += lambda *_: app._emit_bridge_ready()
     # 0.2.53: the window lifecycle events (minimized/maximized/restored/resized)
     # are forwarded to plugins with the window's label, as Tauri's plugins get.
     # The handle carries no label of its own, so the registry's primary label

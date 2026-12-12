@@ -449,6 +449,20 @@ class Application:
         """
         _lifecycle.dispatch(self._plugins, event, label)
 
+    def _emit_bridge_ready(self) -> None:
+        """Emit the Python-side bridge readiness signal (0.2.141).
+
+        The DOM ``pywebviewready`` event only proves ``window.pywebview.api``
+        exists; the page still cannot tell whether the bridge behind it is
+        assembled. Emitting ``bridge.ready`` on ``shown`` closes that gap.
+        Fire-and-forget: a window tearing down must never raise into the event
+        loop (the 0.2.30/0.2.31 emit discipline).
+        """
+        try:
+            self.bridge.emit('bridge.ready', self.bridge.readiness())
+        except Exception:
+            pass
+
     @property
     def plugins(self) -> tuple[Any, ...]:
         """The THIRD-PARTY plugins, in registration order (read-only view)."""
