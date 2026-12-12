@@ -3047,3 +3047,30 @@ reactive_tree 返回当前渲染且随 update 变化；未知名字点名清单�
 全量：`1664 passed, 2 skipped`（0.2.122 基线）→ 加 3 条后 `1667 passed, 2 skipped`。
 
 ## 0.2.122
+## 0.2.124 — SDUI 脚本驱动（深化：R3 第二块，树查询 + 动作派发）(2026-12-12)
+
+**对标深化（R3）**：rune 的无头闭环第三环是「对元素树脚本驱动输入」：
+按寻址找到元素、注入动作、再转储断言。本轮补齐状态层等价面
+（ honestly 本框架的层就是状态+树数据；像素级输入驱动无 API 面，
+继续登记在 R3 剩余面）：
+
+- `find_nodes(tree, type=, where=)`：深度优先先序查 dumped 树（type 与
+  谓词可组合，谓词收节点 dict）；
+- `node_at(tree, path)`：子索引路径寻址（`()` 根、越界/非整数步
+  `ValueError` 点名完整路径，绝不猜邻居）；
+- `ReactiveProvider.add_action(name, fn)` / `dispatch(name, **kw)`：
+  fn 收到状态副本、返回 patch（None = 无状态变化：重渲但不发事件，
+  与空 patch 同规则）或直接拒绝；未知动作点名已注册清单；
+  `actions` 属性按序发现；
+- 闭环判据：dump → find → dispatch ×3 → re-dump → node_at 断言
+  （无窗口、全内存）。
+
+**测试**（`tests/test_sdui_drive.py` 19 条判据，RED→GREEN，变异自证）：
+查询三形态（type/谓词/组合）、先序、空结果；
+寻址成功与三类失败（越界/完整路径/布尔步）；
+派发改态、None 不发、kwargs、动作篡改隔离、重复注册拒绝、
+坏名/坏 fn/坏 patch 返回值拒绝；无头闭环端到端。
+
+全量：`1667 passed, 2 skipped`（0.2.123 基线）→ 加 19 条后 `1686 passed, 2 skipped`。
+
+## 0.2.123

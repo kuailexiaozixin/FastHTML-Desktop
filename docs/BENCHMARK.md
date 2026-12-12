@@ -18,7 +18,7 @@
 |---|---|---|---|---|---|
 | R1 | 渲染范式 | 架构 | GPU 直绘（Metal/DirectX 11/wgpu，120fps） | 系统 WebView（HTML/CSS 原生排版渲染） | **定位差异**（语言栈+WebView 路线，非缺陷；同 §5 口径） |
 | R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **推进中**（0.2.121 绑定模型 + 0.2.122 框架级接线 + 0.2.123 JS 消费契约 `forge.sdui` 与 `reactive_tree` 初屏助手；渲染器本体仍为应用面，框架无渲染循环此点文档化保留） |
-| R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **推进中**（0.2.120 `dump_tree`/`dump_provider` 已落地；截图面 pywebview 无 API、脚本驱动仍开放） |
+| R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **推进中**（0.2.120 树转储 + 0.2.124 脚本驱动：`find_nodes`/`node_at` 寻址 + `add_action`/`dispatch` 状态层派发，闭环判据端到端；PNG 面 pywebview 无 API，继续登记无面） |
 | R4 | 布局与样式表达 | 模块 | flexbox（Taffy）+ Tailwind 式方法链样式 | WebView CSS flexbox（平台原生即合格）+ SDUI 40 原语映射 | 平台覆盖 |
 | R5 | 动画与弹簧 | 功能 | rune springs / gpui animations | WebView CSS transitions/animations | 平台覆盖 |
 | R6 | 无障碍 | 功能 | gpui AccessKit 适配 | WebView 语义 HTML 的原生 a11y 树 | 平台覆盖 |
@@ -115,6 +115,18 @@
 > 扩充、打包器支持面）。
 
 ## 3. 本轮对标记录
+
+### 0.2.124（2026-12-12）— SDUI 脚本驱动（深化：R3 第二块）
+
+**对标深化（R3）**：rune 无头闭环的第三环是「按寻址找到元素、注入脚本输入、
+再转储断言」。转储已有（0.2.120），本轮补状态层的驱动面：
+
+**本轮改动**：`find_nodes`（type/谓词，先序）+ `node_at`（子索引路径，
+失败点名完整路径）+ `ReactiveProvider.add_action/dispatch`
+（fn 收状态副本返回 patch，None 无变化不发事件，未知动作点名清单）。
+
+**判据**：`tests/test_sdui_drive.py` 19 条。
+**差距变化**：R3 推进中（树转储+脚本驱动已落；PNG 面无 API 登记无面）；`gap_open` 仍为 2。
 
 ### 0.2.123（2026-12-12）— JS 侧 SDUI 渲染契约（深化：R2 第三块）
 

@@ -11,7 +11,7 @@ import importlib
 
 from .settings import Settings, SettingsError
 
-__version__ = "0.2.123"
+__version__ = "0.2.124"
 
 _LAZY = {
     "Application": ".application",
@@ -46,6 +46,9 @@ _LAZY = {
     "register_reactive_provider": ".sdui",
     "get_reactive_provider": ".sdui",
     "list_reactive_providers": ".sdui",
+    # 0.2.124: headless tree queries (R3 second slice).
+    "find_nodes": ".sdui",
+    "node_at": ".sdui",
     # 0.2.43: the plugin/extension system (Tauri plugin parity).
     "Plugin": ".plugin",
 }
@@ -72,4 +75,5 @@ __all__ = ["__version__", "Settings", "SettingsError", "Application", "Bridge",
            "SDUINode", "node", "register_sdui_provider", "get_sdui_provider",
            "list_sdui_providers", "dump_tree", "dump_provider",
            "ReactiveProvider", "register_reactive_provider",
-           "get_reactive_provider", "list_reactive_providers", "Plugin"]
+           "get_reactive_provider", "list_reactive_providers",
+           "find_nodes", "node_at", "Plugin"]

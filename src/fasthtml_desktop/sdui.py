@@ -855,6 +855,61 @@ async def dump_provider(name: str, *, max_depth: int = 64) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Tree queries (0.2.124 — R3 second slice: scripted location on dumped trees)
+# ---------------------------------------------------------------------------
+#
+# Rune drives its apps by addressing elements in the dumped tree and
+# injecting scripted input. The dumped tree is plain data here, so the input
+# surface is addressing + the provider's action dispatch (above): find a
+# node, read its state, dispatch the action a user gesture would cause.
+
+
+def find_nodes(tree: Mapping[str, Any], *, type: str | None = None,
+               where: Callable[[Mapping[str, Any]], bool] | None = None,
+               ) -> list[dict[str, Any]]:
+    """Every node in a dumped *tree* matching ``type`` and/or ``where`` (0.2.124).
+
+    Depth-first pre-order (a parent precedes its children) — the order the
+    renderer paints in, hence the order a script would walk. Both filters
+    combine (AND); with neither, every node matches.
+    """
+    found: list[dict[str, Any]] = []
+
+    def _walk(node: Mapping[str, Any]) -> None:
+        if type is None or node.get("type") == type:
+            if where is None or where(node):
+                found.append(dict(node))
+        for child in node.get("children") or []:
+            if isinstance(child, Mapping):
+                _walk(child)
+
+    _walk(tree)
+    return found
+
+
+def node_at(tree: Mapping[str, Any], path: tuple[int, ...]) -> dict[str, Any]:
+    """The node at child-index *path* in a dumped *tree* (0.2.124).
+
+    ``path`` walks ``children`` by index from the root: ``()`` is the root,
+    ``(2, 0)`` is the first child of the root's third child. A non-integer
+    step or an out-of-range index is a ``ValueError`` naming the full path —
+    a wrong address must fail loudly, never guess a neighbour.
+    """
+    current: Mapping[str, Any] = tree
+    for depth, step in enumerate(path):
+        if isinstance(step, bool) or not isinstance(step, int):
+            raise ValueError(
+                f"path[{depth}] 必须是整数子索引，得到 {step!r}（完整路径：{path!r}）")
+        children = current.get("children") or []
+        if not (0 <= step < len(children)):
+            raise ValueError(
+                f"path 越界：第 {depth} 层索引 {step} 不存在（共 {len(children)} 个子节点；"
+                f"完整路径：{path!r}）")
+        current = children[step]
+    return dict(current)
+
+
+# ---------------------------------------------------------------------------
 # Reactive binding (0.2.121 — R2 first slice, gpui/rune parity on the model)
 # ---------------------------------------------------------------------------
 #
@@ -890,6 +945,8 @@ class ReactiveProvider:
         self._state: dict[str, Any] = dict(initial_state)
         self._on_change = on_change
         self._lock = threading.Lock()
+        # 0.2.124: named actions — the scripted-input surface (see dispatch()).
+        self._actions: dict[str, Callable[..., Any]] = {}
 
     @property
     def state(self) -> dict[str, Any]:
@@ -908,6 +965,50 @@ class ReactiveProvider:
             raise ValueError(f"on_change 必须是可调用对象或 None，得到 {fn!r}")
         with self._lock:
             self._on_change = fn
+
+    # --- scripted actions (0.2.124): the headless drive surface ---------------------------
+
+    @property
+    def actions(self) -> list[str]:
+        """Registered action names, sorted (discovery without dispatching)."""
+        with self._lock:
+            return sorted(self._actions)
+
+    def add_action(self, name: str,
+                   fn: Callable[..., Mapping[str, Any] | None]) -> None:
+        """Register a named state transition (0.2.124).
+
+        ``fn(state_copy, **kwargs)`` returns a patch Mapping (merged exactly
+        like :meth:`update`) or ``None`` for "no state change". Duplicate
+        names and non-callables are refused by name, at registration time —
+        the same never-silent discipline as every registry in this module.
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("action 名称必须是非空字符串")
+        if not callable(fn):
+            raise ValueError(f"action {name!r} 必须是可调用对象，得到 {fn!r}")
+        with self._lock:
+            if name in self._actions:
+                raise ValueError(
+                    f"action 已注册: {name!r}（已有：{sorted(self._actions)}）")
+            self._actions[name] = fn
+
+    def dispatch(self, name: str, **kwargs: Any) -> dict[str, Any]:
+        """Apply action *name* and return the fresh tree (0.2.124).
+
+        Unknown actions raise ``ValueError`` listing what IS registered. A
+        ``None`` patch means "no state change": the tree is re-rendered and
+        returned, but no change event fires (same rule as an empty update).
+        """
+        with self._lock:
+            fn = self._actions.get(name)
+            if fn is None:
+                raise ValueError(
+                    f"未注册的 action: {name!r}（已注册：{sorted(self._actions)}）")
+            patch = fn(dict(self._state), **kwargs)
+        if patch is None:
+            return self.tree()
+        return self.update(patch)
 
     def tree(self) -> dict[str, Any]:
         """Render ``view(state)`` now, canonicalised via :func:`dump_tree`."""
