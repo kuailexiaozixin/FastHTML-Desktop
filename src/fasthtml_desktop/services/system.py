@@ -239,6 +239,53 @@ class SystemService:
         return {"x": int(target.x), "y": int(target.y), "width": int(target.width),
                 "height": int(target.height), "onTop": bool(target.on_top)}
 
+    def get_window_monitor(self, window: str = "") -> dict[str, Any]:
+        """The monitor hosting *window* (0.2.97): dims, origin, scale factor.
+
+        The containing screen is the one holding the window's CENTER; a
+        window straddling two monitors reports the one its center sits on,
+        and a fully off-screen window reports the NEAREST screen by center
+        distance (never a guess). No screens (or no pywebview) is
+        ``MONITOR_UNAVAILABLE`` — an environment fact, distinct from a bad
+        label (``INVALID_PARAMS`` via ``_resolve_window``).
+        """
+        target = self._resolve_window(window)
+        try:
+            import webview
+        except Exception as exc:
+            raise BridgeError(
+                "MONITOR_UNAVAILABLE", f"无法读取显示器信息（pywebview 不可用）: {exc}"
+            ) from exc
+        screens = list(getattr(webview, "screens", None) or [])
+        if not screens:
+            raise BridgeError("MONITOR_UNAVAILABLE", "当前环境没有可用显示器")
+        cx = int(target.x) + int(target.width) // 2
+        cy = int(target.y) + int(target.height) // 2
+
+        def _rect(screen: Any) -> tuple[int, int, int, int]:
+            return (int(getattr(screen, "x", 0)), int(getattr(screen, "y", 0)),
+                    int(screen.width), int(screen.height))
+
+        chosen = None
+        for screen in screens:
+            sx, sy, sw, sh = _rect(screen)
+            if sx <= cx < sx + sw and sy <= cy < sy + sh:
+                chosen = screen
+                break
+        if chosen is None:
+            def _dist(screen: Any) -> float:
+                sx, sy, sw, sh = _rect(screen)
+                dx = max(sx - cx, 0, cx - (sx + sw - 1))
+                dy = max(sy - cy, 0, cy - (sy + sh - 1))
+                return dx * dx + dy * dy
+
+            chosen = min(screens, key=_dist)
+        sx, sy, sw, sh = _rect(chosen)
+        return {
+            "x": sx, "y": sy, "width": sw, "height": sh,
+            "scaleFactor": float(getattr(chosen, "scale", 1.0) or 1.0),
+        }
+
     def minimize_window(self, window: str = "") -> bool:
         self._resolve_window(window).minimize(); return True
 

@@ -53,6 +53,8 @@ def build_core_api_registry(
         "window.setPosition": system.set_window_position,
         # 0.2.94: explicit fullscreen setter (idempotent; toggle stays for flips).
         "window.setFullscreen": system.set_window_fullscreen,
+        # 0.2.97: which monitor hosts a window (geometry read face).
+        "window.getMonitor": system.get_window_monitor,
         "storage.get": storage.get,
         "storage.set": storage.set,
         "storage.delete": storage.delete,

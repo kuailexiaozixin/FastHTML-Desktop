@@ -179,13 +179,14 @@ def test_geometry_writers_granted_with_the_window_group(settings):
     assert _call(app, "window.setSize", {"width": 800, "height": 600})["ok"] is True
 
 
-def test_window_group_now_has_nine_commands(settings):
+def test_window_group_now_has_ten_commands(settings):
     register = Application(settings)
     window_methods = {m for m in register.bridge.methods if m.startswith("window.")}
     assert window_methods == {
         "window.getState", "window.minimize", "window.maximize", "window.restore",
         "window.toggleFullscreen", "window.close",
         "window.setSize", "window.setPosition", "window.setFullscreen",
+        "window.getMonitor",
     }, window_methods
 
 
@@ -309,4 +310,107 @@ def test_set_fullscreen_unknown_label_is_refused(app):
 def test_set_fullscreen_is_gated_with_the_window_group(settings):
     app = Application(settings, core_api=["storage"])
     res = app.bridge.call("window.setFullscreen", {"fullscreen": True})
+    assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res
+
+
+# --- getMonitor (0.2.97): which screen hosts the window --------------------------------
+#
+# The method imports pywebview INSIDE the call, so stubbing sys.modules["webview"]
+# swaps the screen list deterministically (no GUI needed).
+
+def _install_fake_webview(monkeypatch, screens):
+    import sys as _sys
+    import types as _types
+
+    fake = _types.SimpleNamespace(screens=screens)
+    monkeypatch.setitem(_sys.modules, "webview", fake)
+    return fake
+
+
+def _screen(x, y, w, h, scale=None):
+    scr = SimpleNamespace(x=x, y=y, width=w, height=h)
+    if scale is not None:
+        scr.scale = scale
+    return scr
+
+
+def test_get_monitor_reports_the_containing_screen(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 2560, 1440, scale=1.25),
+    ])
+    app.window.x, app.window.y = 2000, 100        # center on the second screen
+    res = _call(app, "window.getMonitor")
+    assert res["ok"], res
+    assert res["data"] == {"x": 1920, "y": 0, "width": 2560, "height": 1440,
+                           "scaleFactor": 1.25}, res["data"]
+
+
+def test_get_monitor_uses_the_center_for_straddling_windows(app, monkeypatch):
+    """A window crossing the boundary reports the screen its CENTER sits on."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    app.window.width = 800
+    app.window.x = 1700                            # center 2100 -> second screen
+    res = _call(app, "window.getMonitor")
+    assert res["data"]["x"] == 1920, res["data"]
+    app.window.x = 1200                            # center 1600 -> first screen
+    res2 = _call(app, "window.getMonitor")
+    assert res2["data"]["x"] == 0, res2["data"]
+
+
+def test_get_monitor_offscreen_window_reports_the_nearest(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    app.window.x, app.window.y = 9000, 9000        # nowhere — nearest wins
+    res = _call(app, "window.getMonitor")
+    assert res["data"]["x"] == 1920, res["data"]    # nearer the right-hand screen
+
+
+def test_get_monitor_scale_defaults_to_one(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1280, 720)])
+    res = _call(app, "window.getMonitor")
+    assert res["data"]["scaleFactor"] == 1.0, res["data"]
+
+
+def test_get_monitor_no_screens_is_unavailable(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [])
+    res = _call(app, "window.getMonitor")
+    assert res["ok"] is False and res["error"]["code"] == "MONITOR_UNAVAILABLE", res
+
+
+def test_get_monitor_without_pywebview_is_unavailable(app, monkeypatch):
+    import sys as _sys
+    monkeypatch.setitem(_sys.modules, "webview", None)   # import -> ImportError
+    res = _call(app, "window.getMonitor")
+    assert res["ok"] is False and res["error"]["code"] == "MONITOR_UNAVAILABLE", res
+
+
+def test_get_monitor_with_label_targets_that_window(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    secondary = _FakeWindow()
+    secondary.x, secondary.y = 2500, 100
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.getMonitor", {"window": "aux"})
+    assert res["data"]["x"] == 1920, res["data"]
+    # primary unchanged in this regard (its own call still reports screen 1)
+    assert _call(app, "window.getMonitor")["data"]["x"] == 0
+
+
+def test_get_monitor_unknown_label_is_refused(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [_screen(0, 0, 1920, 1080)])
+    res = _call(app, "window.getMonitor", {"window": "ghost"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+
+
+def test_get_monitor_is_gated_with_the_window_group(settings):
+    app = Application(settings, core_api=["storage"])
+    res = app.bridge.call("window.getMonitor")
     assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", res

@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.97（2026-12-12）— `window.getMonitor`（深化：宿主显示器查询）
+
+**对标发现（生态位深化）**：此前没有面能告诉 JS 窗口在哪块屏幕上；
+Tauri 的 window API 有 currentMonitor。
+
+**本轮改动**：`window.getMonitor {window?}` → `{x,y,width,height,scaleFactor}`；
+归属取窗口中心所在屏，完全离屏报最近屏；无屏/无后端是
+`MONITOR_UNAVAILABLE`。注册表 22 条（window 组 10 条）。
+
+**判据**：`tests/test_window_set_geometry.py` +9 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.96（2026-12-12）— 启动即检查选项（深化：checkOnStartup）
 
 **对标发现（生态位深化）**：调度首次轮询要等满一个间隔，长间隔下开机

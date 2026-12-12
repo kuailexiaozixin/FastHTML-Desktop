@@ -2,6 +2,26 @@
 
 # Changelog
 
+## 0.2.97 — `window.getMonitor`（深化：窗口宿主显示器查询）（2026-12-12）
+
+**生态位深化**：此前没有任何面能告诉 JS「这个窗口在哪块屏幕上」——
+多显示器布局（把窗口固定在副屏、按屏分配工作区）无从表达。Tauri 的
+window API 有 currentMonitor，本轮补上（注册表 21→22、window 组 9→10）：
+
+- `window.getMonitor {window?}` → `{x, y, width, height, scaleFactor}`；
+- 归属以窗口**中心**判定（跨界窗口算中心所在屏）；完全离屏报**最近屏**
+  （中心距离），不猜测；
+- 无屏或 pywebview 不可用 → `MONITOR_UNAVAILABLE`（环境事实，与坏
+  label 的 `INVALID_PARAMS` 区分）；
+- `scaleFactor` 取屏幕的 `scale` 属性，缺失默认 1.0。
+
+**测试**（`tests/test_window_set_geometry.py` +9 条判据，RED→GREEN，变异自证）：
+双屏归属、跨界取中心、离屏取最近、scale 透传与默认、label 寻址只动目标、
+未知 label 拒、无屏/无 pywebview 双 unavailable、门控随组。
+屏幕列表经 `sys.modules["webview"]` stub 注入——方法内 import 的缝正是为此。
+
+全量：`1498 passed, 2 skipped`（0.2.96 基线）→ 加 9 条后 `1507 passed, 2 skipped`。
+
 ## 0.2.96 — 启动即检查选项（深化：checkOnStartup 首轮立即执行）（2026-12-12）
 
 **生态位深化**：定时检查的首次轮询要等满一个间隔——间隔设为 3600 秒时，
