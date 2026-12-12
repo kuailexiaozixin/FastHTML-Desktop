@@ -67,7 +67,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
     # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
     # portable format — no root, no dpkg toolchain).
-    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend", "devRunner", "instanceGuard"}),
+    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend", "devRunner", "instanceGuard", "appFactory"}),
 }
 
 
@@ -254,12 +254,17 @@ class PackagingSettings:
     ``instance_guard`` (0.2.74) names the single-instance guard plugin
     (``instance_guard_plugin.py``): ``"default"`` (the OS file lock) or a
     third-party guard. Same rules as ``build_backend``.
+
+    ``app_factory`` (0.2.75) names the application-factory plugin
+    (``app_factory_plugin.py``): ``"default"`` (the historical
+    ``create_application`` body) or a third-party factory. Same rules.
     """
     linux_format: str = "deb"
     spec_template: str = ""
     build_backend: str = ""
     dev_runner: str = ""
     instance_guard: str = ""
+    app_factory: str = ""
 
 
 @dataclass(frozen=True)
@@ -387,6 +392,17 @@ class Settings:
                     )
                 instance_guard = _ig.strip()
 
+        # 0.2.75: `[packaging] appFactory` — same rule as buildBackend.
+        app_factory = ""
+        if "packaging" in raw and isinstance(raw.get("packaging"), Mapping):
+            if "appFactory" in raw["packaging"]:
+                _af = raw["packaging"]["appFactory"]
+                if not isinstance(_af, str):
+                    raise SettingsError(
+                        f"[packaging] appFactory 必须是字符串，得到 {_af!r}"
+                    )
+                app_factory = _af.strip()
+
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
         # 落回默认 storage.json，用户的数据去了错的地方且毫无提示）。
@@ -497,7 +513,7 @@ class Settings:
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
-            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner, instance_guard=instance_guard),
+            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner, instance_guard=instance_guard, app_factory=app_factory),
         )
 
     @property

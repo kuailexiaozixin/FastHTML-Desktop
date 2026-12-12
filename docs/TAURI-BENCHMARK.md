@@ -88,6 +88,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.75（2026-12-12）— 应用工厂插件化（"任意功能都插件"第十二站，最后一处普通函数缝）
+
+**对标发现（顶层规则收尾）**：`runtime.create_application` 是最后一处普通
+函数缝（sys.path + 构造 + 模块注册全焊在一起）。
+
+**本轮改动**：`app_factory_plugin.py` 的工厂协议（`create(settings, asgi_app)`），
+`DefaultAppFactory` 逐字复刻旧本体；`runtime.create_application` 委托工厂
+（`[packaging] appFactory` > `default`），`run_project` 不变。
+
+**判据**：`tests/test_app_factory_plugins.py` 15 条。
+**差距变化**：`gap_open` 仍为 0（深化项），至此框架的全部缝（注册表、命令、
+该工厂）都走插件协议——"Everything is a plugin" 字面成立。
+
 ### 0.2.74（2026-12-12）— 单实例守卫插件化（"任意功能都插件"第十一站）
 
 **对标发现（生态位收尾）**：单实例锁此前在 `Application.__init__` 里硬构造，

@@ -2,6 +2,30 @@
 
 # Changelog
 
+## 0.2.75 — 应用工厂插件化（"任意功能都插件化"的第十二站：最后一处普通函数缝）（2026-12-12）
+
+**顶层规则收尾**：`runtime.create_application` 此前是普通函数（sys.path 插入、
+Application 构造、业务模块导入+注册全焊在一起）。需要不同启动方式的项目
+（自定义 Application 子类、预注册服务、不同模块加载策略）只能重写 `run_project`。
+本轮变为应用工厂插件，`DefaultAppFactory` 逐字复刻旧本体。
+
+**改动**：
+- 新增 `app_factory_plugin.py`（`AppFactoryPlugin.create(settings, asgi_app=None)` +
+  `DefaultAppFactory` + 注册表，同 0.2.72 纪律：名字、create 可调用、重名拒、
+  蹲占 `default` 拒、未知名字点名可用列表）；
+- `runtime.create_application` 委托工厂（`[packaging] appFactory` > `default`），
+  `run_project` 不变（仍调 `create_application`）；未知工厂名构造期点名失败；
+- `settings.py`：`[packaging] appFactory`（类型 load 校验、存在性构造期校验）。
+
+**测试**（`tests/test_app_factory_plugins.py` 15 条判据，RED→GREEN，变异自证）：
+内建第一位/形状；**`DefaultAppFactory` 复刻旧本体**（真业务模块被导入注册、
+`business.ping` 可调、sys.path 插入、缺模块仍是 `RuntimeError` 点名模块）；
+find 默认解析；第三方注册；重名拒；蹲占拒；未实现 create 调用时响亮失败；
+未知工厂点名列表；`create_application` 真正委托选中工厂（sentinel 断言）；
+无配置默认真工厂；settings 三态解析 + _KNOWN_TABLES 同步。
+
+全量：`1213 passed, 2 skipped`（0.2.74 基线）→ 加 15 条后 `1228 passed, 2 skipped`。
+
 ## 0.2.74 — 单实例守卫插件化（"任意功能都插件化"的第十一站：实例锁）（2026-12-12）
 
 **顶层规则延续**：单实例锁此前在 `Application.__init__` 里硬构造
