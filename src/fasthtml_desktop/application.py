@@ -307,6 +307,23 @@ class Application:
         provider.set_on_change(_emit)
         return provider
 
+    def reactive_tree(self, name: str) -> dict[str, Any]:
+        """The CURRENT tree of reactive provider *name* (0.2.123).
+
+        The initial-fetch half of the R2 contract: expose this from your own
+        ``@api_method`` (or serve it directly) so ``forge.sdui(name, render,
+        fetch)`` in the page gets its first tree without a dump round-trip.
+        Unknown names raise ``ValueError`` listing what is registered.
+        """
+        from .sdui import get_reactive_provider, list_reactive_providers
+
+        provider = get_reactive_provider(name)
+        if provider is None:
+            raise ValueError(
+                f"未注册的 reactive provider: {name!r}"
+                f"（已注册：{list_reactive_providers()}）")
+        return provider.tree()
+
     def _create_instance_lock(self, settings: Any) -> Any:
         """Create the single-instance lock via the selected guard (0.2.74).
 

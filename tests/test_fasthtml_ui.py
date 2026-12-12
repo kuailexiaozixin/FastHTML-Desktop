@@ -58,6 +58,28 @@ def test_create_ui_injects_bridge_script():
     assert "pywebview.api.call" in html
 
 
+def test_bridge_script_ships_the_sdui_consumer():
+    """0.2.123 (R2 JS face): forge.sdui subscribes BEFORE the initial fetch,
+    drops a fetch result an update has already superseded, and is frozen into
+    window.forge alongside call/on/ready."""
+    from fasthtml.common import Div, P
+    from fasthtml_desktop.ui import create_ui
+
+    app, rt = create_ui("Demo")
+
+    @rt("/")
+    def index():
+        return Div(P("x"))
+
+    from fastapi.testclient import TestClient
+    html = TestClient(app).get("/").text
+    assert "async function sdui(name, render, fetch)" in html
+    assert "'sdui.' + name" in html
+    assert "let seen = false" in html                     # supersede guard
+    assert "if (!seen) render(initial)" in html           # stale fetch dropped
+    assert "Object.freeze({call, on, ready, sdui, PpxError})" in html
+
+
 def test_find_free_port_returns_usable_port():
     from fasthtml_desktop.ui import find_free_port
     port = find_free_port()

@@ -79,7 +79,23 @@ def create_ui(title: str = "FastHTML-Desktop", *, headers: tuple[Any, ...] = ())
           window.__forgeDispatch = function(event, data){
             for (const l of [...(listeners.get(event) || [])]) { try { Promise.resolve(l(data)).catch(e=>console.error('Forge 事件处理失败', event, e)); } catch(e){ console.error('Forge 事件处理失败', event, e); } }
           };
-          window.forge = Object.freeze({call, on, ready, PpxError});
+          // 0.2.123: the reactive-SDUI consumption contract (R2's JS face).
+          // forge.sdui(name, render, fetch?) subscribes to `sdui.<name>` BEFORE
+          // the initial fetch resolves, so no update is lost; if an update beats
+          // the fetch, the fetched (older) tree is dropped rather than rendered
+          // over the fresh one. Returns the unsubscribe function.
+          async function sdui(name, render, fetch){
+            if (typeof name !== 'string' || !name) throw new PpxError({code:'INVALID_PARAMS', message:'forge.sdui 需要非空 name'});
+            if (typeof render !== 'function') throw new PpxError({code:'INVALID_PARAMS', message:'forge.sdui 需要 render 回调函数'});
+            let seen = false;
+            const off = on('sdui.' + name, (tree)=>{ seen = true; try { render(tree); } catch(e){ console.error('Forge sdui 渲染失败', name, e); } });
+            if (fetch) {
+              try { const initial = await fetch(); if (!seen) render(initial); }
+              catch(e){ console.error('Forge sdui 初屏获取失败', name, e); }
+            }
+            return off;
+          }
+          window.forge = Object.freeze({call, on, ready, sdui, PpxError});
         })();
         """
     )

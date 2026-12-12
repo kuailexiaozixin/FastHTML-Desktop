@@ -3024,3 +3024,26 @@ label 路由、重绑只发最新 sink、未知名字点名清单、set_on_chang
 全量：`1657 passed, 2 skipped`（0.2.121 基线）→ 加 7 条后 `1664 passed, 2 skipped`。
 
 ## 0.2.121
+## 0.2.123 — JS 侧 SDUI 渲染契约（深化：R2 第三块，forge.sdui 消费面）（2026-12-12）
+
+**对标深化（R2）**：0.2.121 给了绑定模型、0.2.122 给了框架级接线，但 JS 侧
+仍无标准消费方式——每个应用手拼 `forge.on("sdui.<name>", ...)` 与初取。
+本轮补上渲染端契约（仍诚实：渲染器本体仍是应用面，框架提供协议）：
+
+- 桥脚本新增 `forge.sdui(name, render, fetch?)`：
+  - **先订阅后初取**：订阅在 fetch await 之前建立，初取期间的更新不丢失；
+  - **supersede 守卫**：若某次更新已先于 fetch 结果到达，丢弃该旧初屏
+    （`seen` 旗标）——绝不以旧树覆盖新树；
+  - fetch 失败仅 console.error，订阅存活（下一次 update 自纠）；
+  - 返回 unsubscribe 函数；name/render 参数校验点名；
+- `Application.reactive_tree(name)`：同步初屏助手（未知名字点名清单），
+  供应用的 `@api_method` 一行暴露为 fetch 的目标；
+- `window.forge` 冻结对象纳入 `sdui`（其余成员不变）。
+
+**测试**（`test_fasthtml_ui.py` +1、`test_sdui_reactive.py` +2，RED→GREEN，变异自证）：
+服务端页面含 sdui 助手四要件（函数签名/命名空间拼接/supersede 守卫/冻结导出）；
+reactive_tree 返回当前渲染且随 update 变化；未知名字点名清单。
+
+全量：`1664 passed, 2 skipped`（0.2.122 基线）→ 加 3 条后 `1667 passed, 2 skipped`。
+
+## 0.2.122

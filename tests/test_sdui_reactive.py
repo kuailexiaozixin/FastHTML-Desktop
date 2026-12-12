@@ -321,3 +321,20 @@ def test_bound_empty_patch_emits_nothing(settings, monkeypatch, _app):
     _app.bind_reactive_provider("bound-switch")
     provider.update({})
     assert events == [], events
+
+
+# --- reactive_tree: the initial-fetch face (0.2.123) ----------------------------------------
+
+def test_reactive_tree_returns_the_current_render(settings, _app):
+    provider = register_reactive_provider("bound-switch", _switch_view,
+                                          {"on": True, "count": 4})
+    tree = _app.reactive_tree("bound-switch")
+    assert tree == provider.tree(), tree
+    provider.update({"on": False})
+    assert _app.reactive_tree("bound-switch") != tree   # tracks state, not a snapshot
+
+
+def test_reactive_tree_unknown_name_lists_available(settings, _app):
+    register_reactive_provider("bound-switch", _switch_view, {"on": False, "count": 0})
+    with pytest.raises(ValueError, match="未注册"):
+        _app.reactive_tree("ghost")
