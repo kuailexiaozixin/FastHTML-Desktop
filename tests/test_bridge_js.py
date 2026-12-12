@@ -1,10 +1,12 @@
 """Prove-It: the browser bridge script was a 3-line stub with no requestId,
 timeout, PpxError or event dispatch — PPX's ppx-js has all four. This pins the
-injected script to the ppx-js-equivalent capabilities.
+served bridge resource to the ppx-js-equivalent capabilities.
+
+0.2.134: the bridge is a self-origin resource (CSP-safe), not an inline script.
 """
 from fasthtml.common import Div
-from fasthtml_desktop.ui import create_ui
 from fastapi.testclient import TestClient
+from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
 
 def _bridge_js():
@@ -14,8 +16,7 @@ def _bridge_js():
     def index():
         return Div("x")
 
-    html = TestClient(app).get("/").text
-    return html
+    return TestClient(app).get(BRIDGE_SCRIPT_PATH).text
 
 
 def test_bridge_has_request_id():

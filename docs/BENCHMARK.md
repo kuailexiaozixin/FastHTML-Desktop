@@ -116,6 +116,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.134（2026-12-12）— CSP-safe bridge + 默认 spec 禁用 UPX
+
+**浏览器验证抓出**：默认 CSP `script-src 'self'` 拦下内联 bridge 脚本，
+`window.forge` 从未存在（事件/RPC/SDUI 全瘫）。改为自源外链
+`/__forge/bridge`，浏览器复验：资源 200 text/javascript、inline-block 报错
+消失（剩 CDN 被 CSP 拦与 favicon 404，均符合预期）。
+
+**另一处 pyinstaller 铁律冲突**：默认 spec 的 `upx=True` 改为 `upx=False`
+（禁 UPX，免杀毒误报）。
+
+**判据**：`tests/test_fasthtml_ui.py +1`、`tests/test_packaging_skill_rules.py +1`；
+*R3 状态：`gap_open=0`；R2 深度补齐（一深一广）
+
 ### 0.2.133（2026-12-12）— FastHTML 面一等化（深化：绝对中心落地）
 
 **用户追问**：除声明外，项目是否实质以 FastHTML 为核心？审计确认运行面

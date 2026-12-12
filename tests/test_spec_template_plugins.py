@@ -97,7 +97,7 @@ def _legacy_render(settings, tmp_path, ctx: SpecContext) -> str:
     pyz, a.scripts, [], exclude_binaries=True,
     name={settings.project.name!r}, debug=False, console={ctx.console!r}, icon={str(ctx.icon)!r},
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, name={settings.project.name!r})
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name={settings.project.name!r})
 """
         bundle = ""
         if ctx.system == "Darwin":

@@ -45,7 +45,8 @@ def test_create_ui_router_registers_and_serves_route():
 def test_create_ui_injects_bridge_script():
     """The generated page must include the pywebview bridge bootstrap."""
     from fasthtml.common import Div, P
-    from fasthtml_desktop.ui import create_ui
+    from fastapi.testclient import TestClient
+    from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
     app, rt = create_ui("Demo")
 
@@ -53,17 +54,58 @@ def test_create_ui_injects_bridge_script():
     def index():
         return Div(P("x"))
 
+    client = TestClient(app)
+    html = client.get("/").text
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in html
+    resp = client.get(BRIDGE_SCRIPT_PATH)
+    assert resp.status_code == 200, resp.text
+    assert "pywebview.api.call" in resp.text
+
+
+def test_create_ui_loads_bridge_as_external_self_origin_script():
+    """0.2.134: the bridge script must be a SELF-origin external script.
+
+    Browser verification caught the framework's own CSP (`script-src 'self'`)
+    blocking FastHTML's inline bridge `<script>`, so `window.forge` never
+    existed. Serving the same constant from `/__forge/bridge.js` keeps the
+    CSP closed to remote CDNs AND to inline script injection.
+    """
+    from fasthtml.common import Div
     from fastapi.testclient import TestClient
-    html = TestClient(app).get("/").text
-    assert "pywebview.api.call" in html
+    from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
+
+    app, rt = create_ui("Demo")
+
+    @rt("/")
+    def index():
+        return Div("x")
+
+    client = TestClient(app)
+    html = client.get("/").text
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in html, html
+    assert "window.forge = Object.freeze" not in html, \
+        "the bridge must not be inlined under a self-only CSP"
+
+    resp = client.get(BRIDGE_SCRIPT_PATH)
+    assert resp.status_code == 200, resp.text
+    assert "javascript" in resp.headers.get("content-type", ""), resp.headers
+    body = resp.text
+    assert "__forgeDispatch" in body
+    assert "window.forge = Object.freeze" in body
+    assert "sdui_render" in body
 
 
 def test_bridge_script_ships_the_sdui_consumer():
     """0.2.123 (R2 JS face): forge.sdui subscribes BEFORE the initial fetch,
     drops a fetch result an update has already superseded, and is frozen into
-    window.forge alongside call/on/ready."""
+    window.forge alongside call/on/ready.
+
+    0.2.134: the bridge is a self-origin resource, so the assertions read it
+    from ``/__forge/bridge.js`` (the page itself links it).
+    """
     from fasthtml.common import Div, P
-    from fasthtml_desktop.ui import create_ui
+    from fastapi.testclient import TestClient
+    from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
     app, rt = create_ui("Demo")
 
@@ -71,15 +113,17 @@ def test_bridge_script_ships_the_sdui_consumer():
     def index():
         return Div(P("x"))
 
-    from fastapi.testclient import TestClient
-    html = TestClient(app).get("/").text
-    assert "async function sdui(name, render, fetch, mount)" in html
-    assert "'sdui.' + name" in html
-    assert "let seen = false" in html                     # supersede guard
-    assert "if (!seen) render(initial)" in html           # stale fetch dropped
-    assert "if (render == null && mount) render = (tree)=>{ sdui_render(tree, mount); };" in html  # 0.2.127 default renderer
-    assert "function sdui_render(tree, mount)" in html    # 0.2.125 reference renderer
-    assert "Object.freeze({call, on, ready, sdui, sdui_render, PpxError})" in html
+    client = TestClient(app)
+    html = client.get("/").text
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in html, html
+    bridge = client.get(BRIDGE_SCRIPT_PATH).text
+    assert "async function sdui(name, render, fetch, mount)" in bridge
+    assert "'sdui.' + name" in bridge
+    assert "let seen = false" in bridge                     # supersede guard
+    assert "if (!seen) render(initial)" in bridge           # stale fetch dropped
+    assert "if (render == null && mount) render = (tree)=>{ sdui_render(tree, mount); };" in bridge  # 0.2.127 default renderer
+    assert "function sdui_render(tree, mount)" in bridge    # 0.2.125 reference renderer
+    assert "Object.freeze({call, on, ready, sdui, sdui_render, PpxError})" in bridge
 
 
 def test_find_free_port_returns_usable_port():

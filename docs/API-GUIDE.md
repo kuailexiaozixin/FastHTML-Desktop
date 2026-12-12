@@ -48,7 +48,9 @@
 
 `Bridge.emit(event, data, window=None)` 向 WebView 发事件；`window` 给 label 时
 只发该窗口，缺省广播到主窗口（0.2.49 多窗口）。JSON 序列化会把 U+2028/U+2029
-转义，避免破坏内联 JS。浏览器侧用注入的 `window.__forgeDispatch` 监听。
+转义，避免破坏内联 JS。浏览器侧用 `window.__forgeDispatch` 监听；桥脚本本体
+由 `create_ui()` 以自源外链脚本 `/__forge/bridge` 提供（0.2.134，CSP
+`script-src 'self'` 下不再被拦）。
 
 `JavascriptAPI` 只暴露 `call()`——前端拿不到注册/发射等 Python 侧能力。
 

@@ -3302,3 +3302,36 @@ bridge 脚本经 fast_app 头部注入。但「绝对中心」此前仍是隐性
 全量：`1706 passed, 2 skipped`（0.2.132 基线）→ `1719 passed, 2 skipped`。
 
 ## 0.2.132
+## 0.2.134 — CSP-safe bridge + 默认 spec 禁用 UPX（pyinstaller/webview 技能审计）（2026-12-12）
+
+**浏览器验证抓出（修改前）**：框架默认 CSP 是 `script-src 'self'`，但
+FastHTML 的 bridge 以**内联 `<script>`** 注入，真实浏览器控制台报
+inline script violates CSP、`window.forge` 从未存在（事件/RPC/SDUI 全瘫）。
+**修改后**：桥脚本改为**自源外链资源** `/__forge/bridge`，页面头部只留
+`<script src="/__forge/bridge">`；浏览器网络面板确认该资源 200
+`text/javascript`，控制台 inline-block 报错消失（仅剩 CDN 脚本被 CSP 拦下
+与一个 favicon 404，均与本修复无关且符合 self-only CSP 预期）。
+
+**另一处 pyinstaller 铁律冲突**：默认 PyInstaller spec 模板在 macOS/Windows
+用了 `upx=True`（UPX 压缩易触发杀毒误报）。改为 `upx=False`（`--noupx`
+等价）；三个平台生成的 `.spec` 不再含任何 UPX 启用开关。
+
+**改动**：
+- `ui/__init__.py`：`BRIDGE_SCRIPT_PATH = "/__forge/bridge"`；`create_ui()`
+  注册该路由返回 `Response(BRIDGE_SCRIPT, media_type="text/javascript")`,
+  headers 改用 `Script(src=BRIDGE_SCRIPT_PATH)`（无 `.js` 扩展名——
+  FastHTML 内建 `/{fname}.{ext:static}` 会抢先匹配带扩展名路径）；
+- `pkg/spec_template_plugin.py`：`upx=False`（vendor 源同步）；
+- 现有 JS/DOM 判据改为读自源 bridge 资源；新增 CSP-safe 判据。
+
+**测试**：
+- `tests/test_fasthtml_ui.py +1`（外链引用 + 资源文本/媒体类型）；
+- `tests/test_packaging_skill_rules.py +1`（spec 禁 UPX）；
+- 更新 `test_bridge_js.py`/`test_ui.py`/`test_fasthtml_surface.py`/
+  `test_untested_paths.py` 读资源而非内联；
+- RED→GREEN + 变异自证两份：bridge 路由摘除→3 条 CSP 判据红；
+  spec 启用 UPX→1 条判据红；恢复后全量绿。
+
+全量：`1719 passed, 2 skipped`（改动前）→ `1721 passed, 2 skipped`（改动后）。
+
+## 0.2.133

@@ -13,7 +13,7 @@ from PIL import Image
 
 from fasthtml_desktop.commands.icon import generate_icons
 from fasthtml_desktop.pkg.installer import verify_installer
-from fasthtml_desktop.ui import create_ui
+from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
 
 def test_icon_success_generates_three_files(tmp_path):
@@ -38,13 +38,13 @@ def test_injected_bridge_js_is_syntactically_valid(tmp_path):
     def index():
         return Div("x")
 
-    page = TestClient(app).get("/").text
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
-    import html as htmlmod
-    bridge = next((s for s in scripts if "__forgeDispatch" in s), "")
-    assert bridge, "bridge script not injected"
+    client = TestClient(app)
+    page = client.get("/").text
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in page
+    bridge = client.get(BRIDGE_SCRIPT_PATH).text
+    assert bridge, "bridge script not served"
     js_file = tmp_path / "bridge.js"
-    js_file.write_text(htmlmod.unescape(bridge), encoding="utf-8")
+    js_file.write_text(bridge, encoding="utf-8")
     result = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

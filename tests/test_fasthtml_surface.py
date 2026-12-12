@@ -27,7 +27,7 @@ from fasthtml.common import Div, H1
 
 from fasthtml_desktop.application import Application
 from fasthtml_desktop.settings import Settings
-from fasthtml_desktop.ui import create_ui
+from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
 
 @pytest.fixture
@@ -52,7 +52,9 @@ def test_default_root_serves_the_fasthtml_identity_page(settings):
     assert root.status_code == 200, root.text
     assert "Surf" in root.text, root.text                       # project name rendered
     assert "Powered by FastHTML-Desktop" in root.text, root.text
-    assert "__forgeDispatch" in root.text                       # bridge injected by fast_app
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in root.text           # 0.2.134: self-origin bridge, CSP-safe
+    bridge = client.get(BRIDGE_SCRIPT_PATH).text
+    assert "__forgeDispatch" in bridge
     assert app.ui_pages == [{"name": "framework-home", "path": "/"}], app.ui_pages
 
 

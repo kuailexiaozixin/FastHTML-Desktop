@@ -2,25 +2,28 @@
 
 Two layers:
   1. SSR DOM: FastHTML renders the scaffolded homepage with the right title,
-     input, button onclick bridge call, output target, and bridge script in head.
-  2. Bridge JS behavior: extract the INJECTED script from real HTML and EXECUTE
-     it in Node with a simulated pywebview window — verifying call success/failure,
-     requestId forwarding, event dispatch/unsubscribe, ready, and frozen API.
-     (Older test_bridge_js.py only matched strings; this runs the real code.)
+     input, button onclick bridge call, output target, and the bridge
+     reference in head.
+  2. Bridge JS behavior: fetch the served self-origin bridge resource and
+     EXECUTE it in Node with a simulated pywebview window — verifying call
+     success/failure, requestId forwarding, event dispatch/unsubscribe, ready,
+     and frozen API. (Older test_bridge_js.py only matched strings; this runs
+     the real code.)
+
+0.2.134: the bridge script is self-origin (``/__forge/bridge``) so the
+framework's ``script-src 'self'`` CSP stops silently killing it.
 """
 from __future__ import annotations
 
-import html as html_mod
 import re
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from fasthtml.common import Button, Div, H1, Input, P
 
-from fasthtml_desktop.ui import create_ui
+from fasthtml_desktop.ui import BRIDGE_SCRIPT_PATH, create_ui
 
 NODE = shutil.which("node")
 
@@ -47,11 +50,15 @@ def _render_page(title="Demo UI"):
     return TestClient(app).get("/")
 
 
-def _extract_bridge(page_html: str) -> str:
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", page_html, re.S)
-    bridge = next((s for s in scripts if "__forgeDispatch" in s), None)
-    assert bridge, "bridge script not injected"
-    return html_mod.unescape(bridge)
+def _extract_bridge(_page_html: str | None = None) -> str:
+    """The bridge resource itself — the page only references it (CSP-safe)."""
+    app, rt = create_ui("x")
+
+    @rt("/")
+    def index():
+        return Div("x")
+
+    return TestClient(app).get(BRIDGE_SCRIPT_PATH).text
 
 
 # ---------------------------- 1. SSR DOM --------------------------------------
@@ -82,14 +89,14 @@ def test_ssr_button_wires_bridge_call():
 
 def test_ssr_injects_bridge_script_in_head():
     page = _render_page().text
-    assert "window.forge" in page and "__forgeDispatch" in page
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in page            # self-origin bridge, CSP-safe
     # Script must be in <head> so forge is defined before body scripts run.
     assert page.find("<script") < page.find("<body")
 
 
 @pytest.mark.skipif(not NODE, reason="node not available")
 def test_bridge_script_syntax_valid():
-    bridge = _extract_bridge(_render_page().text)
+    bridge = _extract_bridge()
     result = subprocess.run([NODE, "--check", "-"], input=bridge, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -138,7 +145,7 @@ if (out.some(l => l.startsWith('FAIL'))) process.exit(1);
 
 @pytest.mark.skipif(not NODE, reason="node not available")
 def test_bridge_js_real_behavior(tmp_path):
-    bridge = _extract_bridge(_render_page().text)
+    bridge = _extract_bridge()
     (tmp_path / "bridge.js").write_text(bridge, encoding="utf-8")
     driver = tmp_path / "drive.mjs"
     driver.write_text(NODE_DRIVER, encoding="utf-8")
@@ -171,7 +178,7 @@ def test_scaffolded_homepage_renders_correctly(tmp_path):
     assert "Powered by FastHTML-Desktop" in page
     assert 'id="name"' in page and 'id="out"' in page
     assert "forge.call(" in page and "user.greet" in page
-    assert "window.forge" in page and "__forgeDispatch" in page
+    assert f'src="{BRIDGE_SCRIPT_PATH}"' in page            # CSP-safe self-origin bridge
 
 
 # ---------------------------- 4. SDUI protocol (UI data contract) -------------
@@ -208,7 +215,7 @@ def test_python_emit_to_js_subscriber_end_to_end(tmp_path):
     """Python Bridge.emit() JS must reach a JS-side forge.on() subscriber."""
     from fasthtml_desktop.bridge import Bridge
 
-    bridge = _extract_bridge(_render_page().text)
+    bridge = _extract_bridge()
     (tmp_path / "bridge.js").write_text(bridge, encoding="utf-8")
 
     # Real Python-side emit -> capture the injected JS.

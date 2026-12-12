@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 
+BRIDGE_SCRIPT_PATH = "/__forge/bridge"
 BRIDGE_SCRIPT = r"""
 (function(){
   const listeners = new Map();
@@ -438,13 +439,31 @@ def create_ui(title: str = "FastHTML-Desktop", *, headers: tuple[Any, ...] = ())
         @rt("/")
         def index():
             return Div(H1("Hello"))
+
+    0.2.134: the bridge script is served SELF-origin at
+    ``/__forge/bridge`` and referenced as an external ``<script src=...>``.
+    The CSP this framework installs is ``script-src 'self'`` — an inline
+    bridge was blocked by every real WebView (browser-verified: `window.forge`
+    never existed), while a remote CDN script would break the same policy.
+    An external self-origin script is the only shape that satisfies both.
+    (No ``.js`` suffix: FastHTML's catch-all static route would swallow a
+    suffixed path before this one — verified in the route walk.)
     """
     from fasthtml.common import Script, fast_app
+    from starlette.responses import Response
 
     # Verbatim logic from PPX ppx-js/src/index.js (AGPL), injected inline so
     # no JS build step is needed. Names Ppx->Forge, __ppxDispatch->__forgeDispatch.
-    bridge_script = Script(BRIDGE_SCRIPT)
-    return fast_app(title=title, hdrs=(bridge_script, *headers))
+    # 0.2.134: it is no longer INLINE — served as a self-origin resource so the
+    # self-only CSP does not silently disable the bridge.
+    bridge_script = Script(src=BRIDGE_SCRIPT_PATH)
+    app, rt = fast_app(title=title, hdrs=(bridge_script, *headers))
+
+    @rt(BRIDGE_SCRIPT_PATH)
+    def forge_bridge():
+        return Response(BRIDGE_SCRIPT, media_type="text/javascript")
+
+    return app, rt
 
 
 def find_free_port(start: int = 5001, end: int = 6000) -> int:

@@ -53,3 +53,18 @@ def test_spec_does_not_hand_add_webview(pack_project):
     text = spec.read_text(encoding="utf-8")
     assert "collect_submodules('webview')" not in text
     assert "hiddenimports=['webview'" not in text
+
+
+def test_default_spec_disables_upx(pack_project):
+    """pyinstaller skill iron rule: NO UPX (false-positive AV magnet).
+
+    The default template must emit ``upx=False`` — never ``upx=True`` — in
+    the COLLECT stage whose platform carries it (macOS/Windows). Linux's
+    flat EXE has no COLLECT stage, so the assertion is about the absence of
+    any enabling switch anywhere in the generated text.
+    """
+    spec = create_spec(pack_project.project_root, pack_project, console=False)
+    text = spec.read_text(encoding="utf-8")
+    assert "upx=True" not in text, text
+    if platform.system() != "Linux":
+        assert "upx=False" in text, text

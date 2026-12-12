@@ -373,7 +373,7 @@ def create_spec(root: Path, settings: Settings, console: bool) -> Path:
     pyz, a.scripts, [], exclude_binaries=True,
     name={settings.project.name!r}, debug=False, console={console!r}, icon={str(icon)!r},
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, name={settings.project.name!r})
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name={settings.project.name!r})
 """
         bundle = ""
         if system == "Darwin":
