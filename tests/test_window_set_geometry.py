@@ -54,6 +54,21 @@ class _FakeWindow:
         self.fullscreen = not self.fullscreen
 
 
+def _window_at(x=None, y=None, width=None, height=None, maximized=False):
+    """A geometry-saveable window at a chosen position/size (0.2.112 tests)."""
+    win = _FakeWindow()
+    if x is not None:
+        win.x = x
+    if y is not None:
+        win.y = y
+    if width is not None:
+        win.width = width
+    if height is not None:
+        win.height = height
+    win.maximized = maximized
+    return win
+
+
 @pytest.fixture
 def app(settings, monkeypatch):
     a = Application(settings)
@@ -548,6 +563,87 @@ def test_set_monitor_persists_under_the_windows_own_label(app, monkeypatch):
     assert res["data"] == {"persisted": True}, res
     assert app.storage.get("__forge_window_state:aux") is not None
     assert app.storage.get("__forge_window_state") is None
+
+
+def test_set_monitor_persisted_coordinates_are_the_new_position(app, monkeypatch):
+    """Write-through stores the CENTER coordinates the move actually applied."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 2560, 1440),
+    ])
+    res = _call(app, "window.setMonitor", {"monitor": 1})
+    assert res["ok"] and res["data"]["persisted"] is True, res
+    stored = app.window_state_manager().read()
+    # the fake window's 800x600 centered on the 2560x1440 second screen:
+    new_x, new_y = app.window.moves[-1]
+    assert stored["x"] == new_x and stored["y"] == new_y, (stored, app.window.moves)
+    assert (stored["x"], stored["y"]) == (1920 + (2560 - 800) // 2, (1440 - 600) // 2), stored
+
+
+def test_set_monitor_survives_a_restart(app, monkeypatch):
+    """A moved window opens on the SAME monitor after a restart (disk round-trip)."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    assert _call(app, "window.setMonitor", {"monitor": 1})["ok"] is True
+
+    app2 = Application(app.settings)
+    app2.storage.initialize()
+    kw: dict = {}
+    app2._restore_window_state(_screen(0, 0, 1920, 1080), kw,
+                               screens=[_screen(0, 0, 1920, 1080),
+                                        _screen(1920, 0, 1920, 1080)])
+    assert kw["x"] == 1920 + (1920 - 800) // 2 and kw["y"] == (1080 - 600) // 2, kw
+    assert app2.window_state_manager().read()["x"] == kw["x"], kw
+
+
+# --- multi-monitor restore (0.2.112): the second screen is a first-class home ---------------
+
+def test_restore_with_screens_keeps_a_secondary_monitor_position(settings):
+    """The defect this round fixes: a window parked on screen 1 was DISCARDED
+    before 0.2.112, because restore only saw the primary screen."""
+    app = Application(settings)
+    app.storage.initialize()
+    app.window_state_manager().save(_window_at(width=800, height=600, x=2000, y=100))
+    kw: dict = {}
+    screens = [_screen(0, 0, 1920, 1080), _screen(1920, 0, 1920, 1080)]
+    app._restore_window_state(screens[0], kw, screens=screens)
+    assert kw.get("x") == 2000 and kw.get("y") == 100, kw
+
+
+def test_restore_without_screens_is_byte_identical_to_the_old_rule(settings):
+    """No screens list: the historical single-screen reachability applies."""
+    app = Application(settings)
+    app.storage.initialize()
+    app.window_state_manager().save(_window_at(width=800, height=600, x=2000, y=100))
+    kw: dict = {}
+    app._restore_window_state(_screen(0, 0, 1920, 1080), kw)   # no screens arg
+    assert "x" not in kw and "y" not in kw, kw                  # off the primary -> dropped
+    assert kw["width"] == 800
+
+
+def test_restore_clamps_against_the_hosting_monitor(settings):
+    """An oversized window saved on a small second screen clamps to THAT screen,
+    not the primary (which would open a huge window on the main display)."""
+    app = Application(settings)
+    app.storage.initialize()
+    app.window_state_manager().save(_window_at(width=4000, height=3000, x=2000, y=100))
+    kw: dict = {}
+    screens = [_screen(0, 0, 1920, 1080), _screen(1920, 0, 1280, 720)]
+    app._restore_window_state(screens[0], kw, screens=screens)
+    assert (kw["width"], kw["height"]) == (1280, 720), kw
+
+
+def test_restore_offscreen_on_every_monitor_is_dropped(settings):
+    """A position reachable on NO monitor (all unplugged) stays dropped."""
+    app = Application(settings)
+    app.storage.initialize()
+    app.window_state_manager().save(_window_at(width=800, height=600, x=9000, y=9000))
+    kw: dict = {}
+    screens = [_screen(0, 0, 1920, 1080), _screen(1920, 0, 1920, 1080)]
+    app._restore_window_state(screens[0], kw, screens=screens)
+    assert "x" not in kw and "y" not in kw, kw
 
 
 def test_set_monitor_no_screens_is_unavailable(app, monkeypatch):

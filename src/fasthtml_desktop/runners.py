@@ -74,7 +74,11 @@ def create_window(app: Any, webview: Any, *, dev: bool = False,
     window_kw["background_color"] = app.settings.window.background_color
     # 0.2.42: restore the user's last geometry over the ratio defaults,
     # clamped to the current screen (Tauri window-state parity).
-    app._restore_window_state(screen, window_kw)
+    # 0.2.112: pass the FULL screen list, so a window parked on a secondary
+    # monitor re-opens there instead of losing its position to the
+    # primary-screen reachability rule.
+    app._restore_window_state(screen, window_kw,
+                              screens=list(getattr(webview, "screens", None) or []) or None)
     app.window = webview.create_window(
         title=app.settings.project.name,
         url=f"http://127.0.0.1:{app._port}",

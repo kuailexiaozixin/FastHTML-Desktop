@@ -467,7 +467,8 @@ class Application:
         return manager
 
     def _restore_window_state(self, screen: Any, window_kw: dict[str, Any],
-                              label: str = PRIMARY_LABEL) -> None:
+                               label: str = PRIMARY_LABEL,
+                               screens: Optional[list[Any]] = None) -> None:
         """Overlay the user's saved geometry over the ratio defaults.
 
         0.2.45: the 0.2.42 read/write logic now lives in
@@ -475,8 +476,10 @@ class Application:
         module, testable without an ``Application``); this method is a
         thin delegate so ``Application``'s surface is unchanged.
         0.2.89: *label* selects that window's own persisted geometry.
+        0.2.112: *screens* (when supplied) is the full monitor list, so a
+        window parked on a secondary monitor re-opens there.
         """
-        self.window_state_manager(label).restore(screen, window_kw)
+        self.window_state_manager(label).restore(screen, window_kw, screens=screens)
 
     def _save_window_state(self, *_args: Any, label: str = PRIMARY_LABEL) -> None:
         """Persist the live geometry on window close. Never raises.

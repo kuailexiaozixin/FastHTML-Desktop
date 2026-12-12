@@ -137,7 +137,7 @@ def test_delegates_forward_to_the_manager(settings, monkeypatch):
     app = Application(settings)
     seen = {}
     monkeypatch.setattr(app._window_state_manager, "restore",
-                        lambda screen, kw: seen.update(kw=kw))
+                        lambda screen, kw, screens=None: seen.update(kw=kw, screens=screens))
     monkeypatch.setattr(app._window_state_manager, "save",
                         lambda window: seen.setdefault("window", window))
     kw = {"width": 1, "height": 1}
@@ -145,3 +145,15 @@ def test_delegates_forward_to_the_manager(settings, monkeypatch):
     app._save_window_state()
     assert seen.get("kw") is kw
     assert seen.get("window") is None
+
+
+def test_restore_delegate_forwards_the_screen_list(settings, monkeypatch):
+    """0.2.112: the delegate passes the monitor list through to the manager."""
+    app = Application(settings)
+    seen = {}
+    monkeypatch.setattr(app._window_state_manager, "restore",
+                        lambda screen, kw, screens=None: seen.update(
+                            screens=screens, ok=True))
+    others = [_Screen(), _Screen()]
+    app._restore_window_state(_Screen(), {}, screens=others)
+    assert seen.get("screens") is others, seen

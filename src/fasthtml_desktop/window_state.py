@@ -56,6 +56,56 @@ def clamp_size(width: int, height: int, screen_w: int, screen_h: int) -> tuple[i
             min(height, max(_WINDOW_MIN_SIDE, screen_h)))
 
 
+def _screen_rect(screen: Any) -> Optional[tuple[int, int, int, int]]:
+    """(x, y, width, height) of a screen object, or None when unusable."""
+    try:
+        return (int(getattr(screen, "x", 0)), int(getattr(screen, "y", 0)),
+                int(screen.width), int(screen.height))
+    except (TypeError, ValueError):
+        return None
+
+
+def _hosting_screen(screens: list[Any], cx: int, cy: int) -> Any:
+    """The screen hosting point (cx, cy): containing, else NEAREST (0.2.112).
+
+    The nearest-screen fallback mirrors SystemService's live monitor
+    selection, and matters for an oversized saved geometry whose centre
+    falls outside every screen: the nearest monitor is the window's real
+    home, not the primary.
+    """
+    best, best_d = None, None
+    for screen in screens:
+        rect = _screen_rect(screen)
+        if rect is None:
+            continue
+        sx, sy, sw, sh = rect
+        if sx <= cx < sx + sw and sy <= cy < sy + sh:
+            return screen
+        dx = max(sx - cx, 0, cx - (sx + sw - 1))
+        dy = max(sy - cy, 0, cy - (sy + sh - 1))
+        dist = dx * dx + dy * dy
+        if best_d is None or dist < best_d:
+            best, best_d = screen, dist
+    return best
+
+
+def _position_reachable_on(screens: list[Any], x: int, y: int) -> bool:
+    """Whether (x, y) is a REACHABLE window position on ANY of *screens*.
+
+    The corner must sit on the screen and at least _WINDOW_MIN_SIDE of the
+    window must remain visible there (the body may cross edges — only a
+    fully invisible position is unreachable).
+    """
+    for screen in screens:
+        rect = _screen_rect(screen)
+        if rect is None:
+            continue
+        sx, sy, sw, sh = rect
+        if sx <= x <= sx + sw - _WINDOW_MIN_SIDE and sy <= y <= sy + sh - _WINDOW_MIN_SIDE:
+            return True
+    return False
+
+
 class WindowStateManager:
     """Persist and restore the live window's geometry (width/height/x/y/maximized).
 
@@ -119,12 +169,21 @@ class WindowStateManager:
 
     # --- restore -------------------------------------------------------------
 
-    def restore(self, screen: Any, window_kw: dict[str, Any]) -> None:
-        """Overlay a saved geometry onto *window_kw*, clamped to *screen*.
+    def restore(self, screen: Any, window_kw: dict[str, Any],
+                screens: Optional[list[Any]] = None) -> None:
+        """Overlay a saved geometry onto *window_kw*, clamped to its host screen.
 
         A saved position that lands (partly) off-screen — a monitor was
         unplugged, or the resolution shrank — is discarded rather than
         opening the window somewhere the user cannot see. This mirrors Tauri.
+
+        0.2.112: *screens* (when given) is the full monitor list. The window
+        is restored onto the monitor its saved CENTRE falls on (a window
+        parked on a secondary monitor re-opens there, instead of having its
+        position dropped by the primary-screen reachability rule), and a
+        saved position is accepted when it is reachable on ANY monitor.
+        Without *screens* the behaviour is the historical single-screen
+        one, byte-for-byte.
 
         Returns without mutating *window_kw* when no saved state is present,
         the screen has no usable size, or the payload is unusable.
@@ -139,17 +198,28 @@ class WindowStateManager:
             return
         if screen_w <= 0 or screen_h <= 0:
             return
+        hosts = [screen]
+        if screens:
+            hosts = list(screens) or [screen]
+        # 0.2.112: the HOSTING screen decides the clamp scope. The center of
+        # the saved geometry picks it; with no saved position the primary wins.
+        if "x" in state and "y" in state:
+            host = _hosting_screen(hosts, state["x"] + state["width"] // 2,
+                                   state["y"] + state["height"] // 2)
+            if host is not None:
+                host_rect = _screen_rect(host)
+                if host_rect is not None:
+                    screen_w, screen_h = host_rect[2], host_rect[3]
         width, height = clamp_size(state["width"], state["height"], screen_w, screen_h)
         window_kw["width"] = width
         window_kw["height"] = height
         if "x" in state and "y" in state:
             # Keep the window REACHABLE: its left/top corner must sit inside
-            # the screen (allowing a little negative for the off-screen taskbar),
+            # a screen (allowing a little negative for the off-screen taskbar),
             # and at least _WINDOW_MIN_SIDE of it must remain visible. The body
             # MAY cross the right/bottom edge — Tauri keeps such states; only a
             # fully invisible position is discarded.
-            if 0 <= state["x"] <= max(screen_w - _WINDOW_MIN_SIDE, 0) \
-                    and 0 <= state["y"] <= max(screen_h - _WINDOW_MIN_SIDE, 0):
+            if _position_reachable_on(hosts, state["x"], state["y"]):
                 window_kw["x"] = state["x"]
                 window_kw["y"] = state["y"]
         if state["maximized"]:
