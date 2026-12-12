@@ -73,10 +73,11 @@ def test_bridge_script_ships_the_sdui_consumer():
 
     from fastapi.testclient import TestClient
     html = TestClient(app).get("/").text
-    assert "async function sdui(name, render, fetch)" in html
+    assert "async function sdui(name, render, fetch, mount)" in html
     assert "'sdui.' + name" in html
     assert "let seen = false" in html                     # supersede guard
     assert "if (!seen) render(initial)" in html           # stale fetch dropped
+    assert "if (render == null && mount) render = (tree)=>{ sdui_render(tree, mount); };" in html  # 0.2.127 default renderer
     assert "function sdui_render(tree, mount)" in html    # 0.2.125 reference renderer
     assert "Object.freeze({call, on, ready, sdui, sdui_render, PpxError})" in html
 

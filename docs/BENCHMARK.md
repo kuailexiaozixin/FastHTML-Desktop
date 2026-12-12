@@ -17,7 +17,7 @@
 | # | 差距项 | 层 | gpui / rune 能力 | 本框架口径 | 状态 |
 |---|---|---|---|---|---|
 | R1 | 渲染范式 | 架构 | GPU 直绘（Metal/DirectX 11/wgpu，120fps） | 系统 WebView（HTML/CSS 原生排版渲染） | **定位差异**（语言栈+WebView 路线，非缺陷；同 §5 口径） |
-| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **推进中**（0.2.121 绑定模型 + 0.2.122 框架级接线 + 0.2.123 JS 消费契约 + 0.2.125 参考渲染器 `forge.sdui_render`（node 真实执行冒烟）；渲染器可替换、框架不持有渲染循环此点文档化保留） |
+| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **已关闭**（四环齐备：0.2.121 绑定模型 + 0.2.122 框架级接线 + 0.2.123 JS 消费契约 + 0.2.125 参考渲染器 + 0.2.127 默认渲染器接法 `forge.sdui(name, null, fetch, mount)`；渲染器以「参考实现 + 可替换参数」登记为框架答案——与 gpui/rune 内置渲染器的差别属 R1 渲染范式轴，不在本项重复记账） |
 | R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **已关闭（无面）**（0.2.120 树转储 + 0.2.124 脚本驱动的状态层闭环已落地；PNG 面经本机实测确证不存在——pywebview.Window 全成员扫描零截图成员、框架源码零截图面，故登记为无面而非待办，与 R1 同类归类） |
 | R4 | 布局与样式表达 | 模块 | flexbox（Taffy）+ Tailwind 式方法链样式 | WebView CSS flexbox（平台原生即合格）+ SDUI 40 原语映射 | 平台覆盖 |
 | R5 | 动画与弹簧 | 功能 | rune springs / gpui animations | WebView CSS transitions/animations | 平台覆盖 |
@@ -115,6 +115,16 @@
 > 扩充、打包器支持面）。
 
 ## 3. 本轮对标记录
+
+### 0.2.127（2026-12-12）— forge.sdui 默认渲染器（深化：R2 收尾，gap_open 清零）
+
+**对标收尾（R2）**：四环（绑定/接线/契约/渲染器）齐备后，应用调用点仍需手写
+`(t)=>forge.sdui_render(t, el)` 样板。本轮收掉：render 可省略，给定 mount 时
+默认走参考渲染器；两者皆无则 INVALID_PARAMS 点名；三参旧调用逐字节不变。
+
+**判据**：`tests/test_sdui_renderer.py` +1（node 真实执行默认路径）。
+**差距变化**：R2 关闭（渲染器本体以参考实现+可替换点登记为框架答案）；
+新表 **gap_open = 0**；Tauri 历史表仍为 0（分开记账不变）。
 
 ### 0.2.126（2026-12-12）— R3 收尾判定：PNG 面确证无 API（文档）
 

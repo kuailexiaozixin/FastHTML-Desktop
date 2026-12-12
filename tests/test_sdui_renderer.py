@@ -121,3 +121,35 @@ def test_sdui_render_requires_a_mount_element(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert "CODE:INVALID_PARAMS" in proc.stdout, proc.stdout
     assert "NO_THROW" not in proc.stdout, proc.stdout
+
+
+@needs_node
+def test_sdui_defaults_to_the_reference_renderer(tmp_path):
+    """0.2.127: forge.sdui(name, null, fetch, mount) needs no render callback —
+    the reference renderer fills mount, and updates re-render through it."""
+    driver = _JS_PRELUDE + BRIDGE_SCRIPT + r"""
+const mount = new El('div');
+const seen_trees = [];
+(async () => {
+  function assert(cond, msg){ if (!cond) throw new Error('ASSERT: ' + msg); }
+  const off = await window.forge.sdui('dash', null,
+    async () => ({ type: 'text', props: { content: 'initial' }, children: [] }), mount);
+  assert(typeof off === 'function', 'returns an unsubscribe');
+  assert(mount.children.length === 1 && mount.children[0].textContent === 'initial',
+         'initial fetch rendered via the reference renderer');
+  window.__forgeDispatch('sdui.dash', { type: 'text', props: { content: 'updated' }, children: [] });
+  assert(mount.children.length === 1 && mount.children[0].textContent === 'updated',
+         'update re-rendered through the reference renderer');
+  // neither render nor mount -> INVALID_PARAMS by name
+  let code = 'NO_THROW';
+  try { await window.forge.sdui('dash'); } catch (e) { code = e.code; }
+  assert(code === 'INVALID_PARAMS', 'missing render+mount refused: ' + code);
+  console.log('SDUI_DEFAULT_OK');
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+    script_file = tmp_path / "default_render.js"
+    script_file.write_text(driver, encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(script_file)], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "SDUI_DEFAULT_OK" in proc.stdout, proc.stdout

@@ -64,13 +64,17 @@ BRIDGE_SCRIPT = r"""
     for (const l of [...(listeners.get(event) || [])]) { try { Promise.resolve(l(data)).catch(e=>console.error('Forge 事件处理失败', event, e)); } catch(e){ console.error('Forge 事件处理失败', event, e); } }
   };
   // 0.2.123: the reactive-SDUI consumption contract (R2's JS face).
-  // forge.sdui(name, render, fetch?) subscribes to `sdui.<name>` BEFORE
+  // forge.sdui(name, render, fetch?, mount?) subscribes to `sdui.<name>` BEFORE
   // the initial fetch resolves, so no update is lost; if an update beats
   // the fetch, the fetched (older) tree is dropped rather than rendered
   // over the fresh one. Returns the unsubscribe function.
-  async function sdui(name, render, fetch){
+  // 0.2.127: render may be omitted when mount is given — the reference
+  // renderer (sdui_render) is used. A custom renderer remains a plain
+  // function argument: replaceable by design, not by accident.
+  async function sdui(name, render, fetch, mount){
     if (typeof name !== 'string' || !name) throw new PpxError({code:'INVALID_PARAMS', message:'forge.sdui 需要非空 name'});
-    if (typeof render !== 'function') throw new PpxError({code:'INVALID_PARAMS', message:'forge.sdui 需要 render 回调函数'});
+    if (render == null && mount) render = (tree)=>{ sdui_render(tree, mount); };
+    if (typeof render !== 'function') throw new PpxError({code:'INVALID_PARAMS', message:'forge.sdui 需要 render 回调函数或 mount 元素'});
     let seen = false;
     const off = on('sdui.' + name, (tree)=>{ seen = true; try { render(tree); } catch(e){ console.error('Forge sdui 渲染失败', name, e); } });
     if (fetch) {
