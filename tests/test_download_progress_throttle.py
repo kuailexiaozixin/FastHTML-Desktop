@@ -53,7 +53,7 @@ class _Client:
     def __exit__(self, *a):
         return False
 
-    def stream(self, method, url, timeout=None):
+    def stream(self, method, url, timeout=None, headers=None):
         return _Resp(self._p)
 
 

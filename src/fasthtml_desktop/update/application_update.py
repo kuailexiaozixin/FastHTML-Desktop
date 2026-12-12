@@ -356,21 +356,49 @@ class ApplicationUpdater:
         expected_hash = self.sha256_from_digest(digest)
         if expected_hash is None:
             return {"status": False, "msg": "缺少有效的 SHA-256"}
+        # 0.2.103: resumable downloads. A leftover .part from an interrupted
+        # attempt is resumed with a Range request; the final SHA-256 check is
+        # unchanged, so a resume can only ever produce a verified file or a
+        # clean failure. A COMPLETE .part (crash after the last byte, before
+        # the rename) verifies locally with no request at all.
+        total_expected = _as_size(size)
+        resume_from = temporary.stat().st_size if temporary.exists() else 0
+        if resume_from > 0 and total_expected and resume_from >= total_expected:
+            if self._hash_file(temporary) == expected_hash:
+                os.replace(temporary, path)
+                return {"status": True, "msg": "下载成功", "downloadPath": str(path)}
+            self._remove(temporary)
+            resume_from = 0
         sha256 = hashlib.sha256()
+        downloaded = 0
         try:
-            with temporary.open("wb") as stream:
+            with temporary.open("ab" if resume_from else "wb") as stream:
                 with httpx.Client(follow_redirects=True) as client:
-                    with client.stream("GET", url, timeout=httpx.Timeout(15.0, connect=5.0)) as response:
+                    request_headers = (
+                        {"Range": f"bytes={resume_from}-"} if resume_from else {})
+                    with client.stream("GET", url, timeout=httpx.Timeout(15.0, connect=5.0),
+                                       headers=request_headers) as response:
                         response.raise_for_status()
+                        # 0.2.103: honour the Range only on a real 206. A server
+                        # that ignores Range (200) restarts from zero — truncate
+                        # the append handle and drop any seeded state.
+                        resumed = bool(resume_from) and getattr(response, "status_code", 200) == 206
+                        if resume_from and not resumed:
+                            stream.seek(0)
+                            stream.truncate(0)
+                            resume_from = 0
+                        elif resumed:
+                            downloaded = self._seed_hash(temporary, sha256)
                         # 0.2.15：Content-Length 可能缺失、为空或为非数字（分块传输、
                         # 代理改写）。旧代码 int(...) 直接抛 ValueError，被外层通用
                         # except 捕成一句 "invalid literal for int()" 的废报错并中断下载。
                         # 不可解析的 Content-Length 一律当「大小未知」(0)。同理 caller
                         # 传来的 size 也可能非数字，一并收敛。
-                        total_size = _as_size(size)
+                        total_size = total_expected
                         if total_size == 0:
-                            total_size = _as_size(response.headers.get("Content-Length"))
-                        downloaded = 0
+                            _clen = _as_size(response.headers.get("Content-Length"))
+                            # 0.2.103: a 206 Content-Length is the REMAINING bytes.
+                            total_size = downloaded + _clen if resumed else _clen
                         # 0.2.40：进度节流。旧代码每个 64KB chunk 都调一次
                         # self.progress -> Bridge.emit -> window.evaluate_js：
                         # 一个 100MB 安装包就是 ~1600 次 GUI IPC 往返，把渲染进程
@@ -420,16 +448,14 @@ class ApplicationUpdater:
             os.replace(temporary, path)
             return {"status": True, "msg": "下载成功", "downloadPath": str(path)}
         except _DownloadCancelled:
-            self._remove(temporary)
+            # 0.2.103: KEEP the partial — the next attempt resumes from it.
+            # (Only a hash mismatch deletes: it can never verify.)
             return {"status": False, "msg": "取消更新"}
         except httpx.TimeoutException:
-            self._remove(temporary)
             return {"status": False, "msg": "连接超时"}
         except httpx.NetworkError:
-            self._remove(temporary)
             return {"status": False, "msg": "联网失败"}
         except Exception as exc:
-            self._remove(temporary)
             return {"status": False, "msg": str(exc)}
 
     @staticmethod
@@ -438,6 +464,26 @@ class ApplicationUpdater:
             path.unlink()
         except OSError:
             pass
+
+    @staticmethod
+    def _seed_hash(path: Path, hasher: Any) -> int:
+        """Feed an existing partial file into *hasher*; return bytes read (0.2.103)."""
+        total = 0
+        with path.open("rb") as stream:
+            while True:
+                block = stream.read(1024 * 1024)
+                if not block:
+                    break
+                hasher.update(block)
+                total += len(block)
+        return total
+
+    @classmethod
+    def _hash_file(cls, path: Path) -> str:
+        """SHA-256 hex digest of a file, streamed (0.2.103)."""
+        hasher = hashlib.sha256()
+        cls._seed_hash(path, hasher)
+        return hasher.hexdigest().lower()
 
     @staticmethod
     def bytes_to_size(byte_count: int) -> str:

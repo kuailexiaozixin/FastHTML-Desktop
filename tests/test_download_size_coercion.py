@@ -84,7 +84,7 @@ class _FakeClient:
     def __exit__(self, *a):
         return False
 
-    def stream(self, method, url, timeout=None):
+    def stream(self, method, url, timeout=None, headers=None):
         return _FakeStreamResponse(self._payload, self._cl)
 
 
