@@ -3074,3 +3074,27 @@ reactive_tree 返回当前渲染且随 update 变化；未知名字点名清单�
 全量：`1667 passed, 2 skipped`（0.2.123 基线）→ 加 19 条后 `1686 passed, 2 skipped`。
 
 ## 0.2.123
+## 0.2.125 — 参考 SDUI 渲染器（深化：R2 的 JS 渲染端由参考实现补齐）（2026-12-12）
+
+**对标深化（R2 续）**：绑定/接线/消费契约已备，最后一环是「树→DOM」的渲染器
+本身——此前归应用自写。本轮在桥脚本内附**参考渲染器**（仍诚实：自定义渲染器
+依然可用，`forge.sdui(name, render, fetch)` 的 render 回调就是为此而留）：
+
+- `forge.sdui_render(tree, mount)`：按类型映射到 DOM——column/row/grid
+  的 flex/grid 布局（gap/align/justify/wrap）、text/heading/badge 的文本、
+  button（点击 → `forge.call(command)`）、input、card（标题/副标题/海拔）、
+  divider、spacer；未知类型降级为带 `data-sdui-type` 的 div（不崩，仍可检视）；
+- 替换语义：挂载点子节点整体替换（响应式更新即重渲，不叠加）；
+- mount 非法 → `INVALID_PARAMS`；`window.forge` 冻结面纳入 `sdui_render`；
+- 桥脚本抽为模块常量 `BRIDGE_SCRIPT`（create_ui 行为不变），供测试与工
+  具直接引用。
+
+**验证不是字符串匹配**：`tests/test_sdui_renderer.py` 在 node 下**真实执行**
+桥脚本 + 极小 DOM 桩并断言产出结构——column flex、heading 层级与文本、
+button 点击经 forge.call 派发命令、未知类型降级标注、替换不叠加、坏 mount 拒绝。
+node 不可用时整文件优雅 skip（字符串面判据仍在 test_fasthtml_ui.py）。
+
+全量：`1686 passed, 2 skipped`（0.2.124 基线）→ 加 2 条后 `1688 passed, 2 skipped`
+（本机 node 在场，两条新判据皆真执行）。
+
+## 0.2.124

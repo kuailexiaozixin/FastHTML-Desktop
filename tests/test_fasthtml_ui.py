@@ -77,7 +77,8 @@ def test_bridge_script_ships_the_sdui_consumer():
     assert "'sdui.' + name" in html
     assert "let seen = false" in html                     # supersede guard
     assert "if (!seen) render(initial)" in html           # stale fetch dropped
-    assert "Object.freeze({call, on, ready, sdui, PpxError})" in html
+    assert "function sdui_render(tree, mount)" in html    # 0.2.125 reference renderer
+    assert "Object.freeze({call, on, ready, sdui, sdui_render, PpxError})" in html
 
 
 def test_find_free_port_returns_usable_port():
