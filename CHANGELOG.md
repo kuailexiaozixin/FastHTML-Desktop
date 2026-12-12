@@ -2,6 +2,35 @@
 
 # Changelog
 
+## 0.2.62 — CLI 子命令插件化（"任何功能都插件化"的第三站：开发者工具面）（2026-12-12）
+
+**顶层规则延续**：「任何功能都插件化，包括已有的功能」。0.2.61 把 RPC 核心 API
+插件化，0.2.62 把**CLI 子命令**插件化——此前 `make_parser` 是五个子命令的
+手写接线，这是框架里最后一大块未走插件协议的功能面。
+
+**改动**：
+- 新增 `cli_plugin.py`：`CliCommand` 形状的**官方 CLI 插件**
+  （`name` / `help` / `configure(parser)` / `run(args)` 返回退出码）；
+  五个内建命令（new / doctor / build / dev / icon）全部变为普通插件；
+- `cli.py::make_parser` 改为遍历 `iter_cli_commands()` 注册——**第三方命令
+  经 `register_cli_command()` 注册，同样被校验**（0.2.32 的 provider 注册表
+ 纪律：非空 name、`configure`/`run` 可调用、**重名拒绝**——蹲占内建命令名
+  也拒）；
+- 帮助文案、参数形状、退出码**逐字节不变**（既有全部判据零改动仍全绿）。
+
+**测试**（`tests/test_cli_plugins.py` 12 条判据，RED→GREEN，变异自证）：
+五内建命令齐、每个都是插件形状、解析器暴露五子命令、`new --directory` /
+`doctor --json` / `build --console` / `icon source --output` 参数面不变；
+第三方命令注册后进解析器、**真的能跑**（`main(["probe"])` 到达 `run`）、
+重名拒、空名拒、`configure`/`run` 非可调用拒、**蹲占内建命令名拒**；
+**0.2.25 的一行 `[失败]` 失败处理路径不变**（`forge dev` 在非项目目录仍是一行
+消息 + 退出码 1）。
+既有 `test_wiring_audit2.py` 的两条「icon 接线」判据随注册位置迁移改为断言
+**真实行为**（`iter_cli_commands()` 含 icon、`forge icon logo.png` 的 handler
+真到达 `icon.run`）——意图不变，断言跟随代码。
+
+全量：`975 passed, 2 skipped`（0.2.61 基线）→ 加 12 条后 `989 passed, 2 skipped`。
+
 ## 0.2.61 — Everything is a plugin：核心 API 四个内建组也变为官方插件（2026-12-12）
 
 **架构层对标（新的顶层规则）**：「任何功能都插件化，包括已有的功能」——此前

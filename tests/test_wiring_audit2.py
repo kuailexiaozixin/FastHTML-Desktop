@@ -19,10 +19,41 @@ def test_build_wires_create_installer():
 
 
 def test_cli_has_icon_subcommand():
-    code = (ROOT / "src/fasthtml_desktop/cli.py").read_text(encoding="utf-8")
-    assert 'add_parser("icon"' in code or "add_parser('icon'" in code
+    """`icon` is wired as a CLI subcommand.
+
+    0.2.62 moved the subcommand registration out of cli.py into
+    cli_plugin.py (the CLI became plugin-ised); the assertion follows the
+    registration: `iter_cli_commands()` must offer it, and the parser must
+    expose it with a `source` argument. Kept as a wiring check because the
+    original audit found commands/icon.py was dead code.
+    """
+    from fasthtml_desktop.cli_plugin import iter_cli_commands
+    from fasthtml_desktop.cli import make_parser
+
+    names = [c.name for c in iter_cli_commands()]
+    assert "icon" in names, f"icon is not registered as a CLI subcommand: {names}"
+
+    parser = make_parser()
+    args = parser.parse_args(["icon", "logo.png"])
+    assert args.source == "logo.png"
 
 
-def test_cli_icon_handler_calls_icon_run():
-    code = (ROOT / "src/fasthtml_desktop/cli.py").read_text(encoding="utf-8")
-    assert "icon.run" in code or "from .commands.icon import run" in code
+def test_cli_icon_handler_calls_icon_run(tmp_path, monkeypatch, capsys):
+    """The icon subcommand's handler IS commands.icon.run's behaviour — proven by
+    running it: a real invocation must reach icon.run (and its failure surface),
+    not a stub."""
+    from fasthtml_desktop import cli
+    from fasthtml_desktop.commands import icon
+
+    called = {}
+
+    class _RecordingIcon:
+        @staticmethod
+        def run(args):
+            called["ran"] = True
+            return 0
+
+    monkeypatch.setattr(icon, "run", _RecordingIcon.run)
+    rc = cli.main(["icon", "some.png"])
+    assert rc == 0, rc
+    assert called.get("ran") is True, "the icon subcommand did not reach icon.run"
