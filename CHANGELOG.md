@@ -2,6 +2,34 @@
 
 # Changelog
 
+## 0.2.73 — dev 启动编排插件化（"任意功能都插件化"的第十站：开发服务器）（2026-12-12）
+
+**顶层规则延续**：dev 启动编排（`commands/dev.py` 里对
+`create_application(...).run(dev=True)` 的硬调用）此前焊死在 CLI 命令里。
+需要不同 dev 循环的项目（无头服务、自定义窗口工厂、热重载包装）只能改命令。
+本轮变为 dev runner 插件。
+
+**改动**：
+- 新增 `commands/dev_runner_plugin.py`（`DevRunnerPlugin` + `DefaultDevRunner`
+  逐字复刻旧调用 + 注册表，同 0.2.72 纪律：名字、run 可调用、重名拒、
+  蹲占 `default` 拒、未知名字点名可用列表）；
+- `commands/dev.py::run()` 经 runner 派发：未知 runner 给一行 `[失败]` +
+  退出码 1（0.2.25 纪律，与 0.2.72 一致），`SettingsError` /
+  `InstanceAlreadyRunning` 仍由 `cli.main` 统一处理——**行为面零漂移**；
+- `settings.py`：`[packaging] devRunner`（类型 load 校验、存在性 run 校验）。
+
+**测试**（`tests/test_dev_runner_plugins.py` 16 条判据，RED→GREEN，变异自证）：
+内建第一位/形状；`DefaultDevRunner` 复刻旧调用（`create_application(s).run(dev=True)`
++ 返回 0，有判据直接钉）；find 默认解析；第三方注册；重名拒；蹲占拒；
+未实现 run 调用时响亮失败；未知 runner 点名列表；
+`run()` 真正经选中 runner（root/settings 透传、返回码透传）；
+**未知 runner 给一行失败无 traceback**；无配置默认旧行为；
+settings 三态解析 + _KNOWN_TABLES 同步。
+既有 CLI 错误处理判据（`InstanceAlreadyRunning` 干净失败、意外错误传播）
+迁移到新缝（patch `runtime.create_application`，runner 内部懒加载），意图不变。
+
+全量：`1180 passed, 2 skipped`（0.2.72 基线）→ 加 16 条后 `1196 passed, 2 skipped`。
+
 ## 0.2.72 — 构建后端插件化（"任意功能都插件化"的第九站：可执行产物构建）（2026-12-12）
 
 **顶层规则延续**：可执行产物构建（`commands/build.py` 里对 PyInstaller 的

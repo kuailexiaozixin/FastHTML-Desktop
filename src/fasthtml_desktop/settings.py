@@ -67,7 +67,7 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.55: the Linux packager's output format. `linuxFormat` = "deb" (the
     # default, byte-for-byte the pre-0.2.55 behaviour) or "appimage" (Tauri's
     # portable format — no root, no dpkg toolchain).
-    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend"}),
+    "packaging": frozenset({"linuxFormat", "specTemplate", "buildBackend", "devRunner"}),
 }
 
 
@@ -245,10 +245,16 @@ class PackagingSettings:
     ``build_backend`` (0.2.72) names the executable-build backend plugin
     (``pkg/build_backend_plugin.py``): ``"pyinstaller"`` (the default) or a
     third-party backend (Nuitka/cx_Freeze…). Same rules as ``spec_template``.
+
+    ``dev_runner`` (0.2.73) names the dev-startup runner plugin
+    (``commands/dev_runner_plugin.py``): ``"default"`` (the historical
+    ``create_application(...).run(dev=True)``) or a third-party runner.
+    Same rules as ``build_backend``.
     """
     linux_format: str = "deb"
     spec_template: str = ""
     build_backend: str = ""
+    dev_runner: str = ""
 
 
 @dataclass(frozen=True)
@@ -353,6 +359,17 @@ class Settings:
                         f"[packaging] buildBackend 必须是字符串，得到 {_bb!r}"
                     )
                 build_backend = _bb.strip()
+
+        # 0.2.73: `[packaging] devRunner` — same rule as buildBackend.
+        dev_runner = ""
+        if "packaging" in raw and isinstance(raw.get("packaging"), Mapping):
+            if "devRunner" in raw["packaging"]:
+                _dr = raw["packaging"]["devRunner"]
+                if not isinstance(_dr, str):
+                    raise SettingsError(
+                        f"[packaging] devRunner 必须是字符串，得到 {_dr!r}"
+                    )
+                dev_runner = _dr.strip()
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -464,7 +481,7 @@ class Settings:
             # 0.2.44：声明式能力表（缺表 = 全开；enabled=[] = 全关）。
             capabilities=CapabilitySettings(enabled=capabilities_enabled),
             # 0.2.55: the Linux packager's output format.
-            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend),
+            packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner),
         )
 
     @property

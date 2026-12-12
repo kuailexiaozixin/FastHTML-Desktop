@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.73（2026-12-12）— dev 启动编排插件化（"任意功能都插件"第十站）
+
+**对标发现（生态位收尾）**：dev 启动编排此前焊死在 CLI 命令的一个硬调用里。
+
+**本轮改动**：`commands/dev_runner_plugin.py` 的 runner 协议，
+`DefaultDevRunner` 逐字复刻旧调用；`dev.run()` 经 runner 派发，未知 runner
+给一行失败（0.2.25 纪律）；`[packaging] devRunner` 选择。
+
+**判据**：`tests/test_dev_runner_plugins.py` 16 条 + CLI 错误判据迁移。
+**差距变化**：`gap_open` 仍为 0（深化项），至此 CLI 五个命令的内部实现
+（new/doctor 不动；build 经后端；dev 经 runner；icon 经插件）全部插件化。
+
 ### 0.2.72（2026-12-12）— 构建后端插件化（"任意功能都插件"第九站）
 
 **对标发现（生态位收尾）**：可执行产物构建此前焊死在 CLI 的 PyInstaller

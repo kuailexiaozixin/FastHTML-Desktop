@@ -39,12 +39,17 @@ def test_dev_outside_project_is_a_clean_failure(tmp_path, monkeypatch, capsys):
 
 
 def test_instance_already_running_is_a_clean_failure(monkeypatch, capsys):
-    """A double-launch of a single-instance app exits cleanly."""
+    """A double-launch of a single-instance app exits cleanly.
+
+    0.2.73: dev startup goes through DefaultDevRunner, which lazily imports
+    runtime.create_application — patch it there (the seam moved, intent same).
+    """
     import fasthtml_desktop.commands.dev as dev
+    import fasthtml_desktop.runtime as runtime_mod
     monkeypatch.setattr(dev, "find_project_root", lambda: None)
     monkeypatch.setattr(dev, "load_settings", lambda root: object())
     monkeypatch.setattr(
-        dev, "create_application",
+        runtime_mod, "create_application",
         lambda settings, asgi_app=None: _RaisingApp(),
     )
     rc = main(["dev"])
@@ -71,10 +76,11 @@ def test_settings_error_is_a_clean_failure(monkeypatch, capsys):
 def test_unexpected_errors_still_propagate(monkeypatch):
     """A genuine bug must keep its traceback — the outermost catch is narrow."""
     import fasthtml_desktop.commands.dev as dev
+    import fasthtml_desktop.runtime as runtime_mod
     monkeypatch.setattr(dev, "find_project_root", lambda: None)
     monkeypatch.setattr(dev, "load_settings", lambda root: object())
     monkeypatch.setattr(
-        dev, "create_application",
+        runtime_mod, "create_application",
         lambda settings, asgi_app=None: (_ for _ in ()).throw(KeyboardInterrupt()),
     )
     with pytest.raises(KeyboardInterrupt):
