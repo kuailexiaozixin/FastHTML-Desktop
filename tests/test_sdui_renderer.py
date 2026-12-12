@@ -153,3 +153,53 @@ const seen_trees = [];
         [NODE, str(script_file)], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
     assert "SDUI_DEFAULT_OK" in proc.stdout, proc.stdout
+
+
+@needs_node
+def test_extended_primitives_render_under_node(tmp_path):
+    """0.2.128: tabs/select/checkbox/progress/code/table/key-value/alert render."""
+    driver = _JS_PRELUDE + BRIDGE_SCRIPT + r"""
+function assert(cond, msg){ if (!cond) throw new Error('ASSERT: ' + msg); }
+const mount = new El('div');
+const tree = { type: 'column', props: {}, children: [
+  { type: 'tabs', props: { items: [{label:'One', value:'1'}, {label:'Two', value:'2'}], active: '2' }, children: [] },
+  { type: 'select', props: { name: 'fruit', label: 'Fruit', placeholder: 'pick', options: [{label:'Apple', value:'a'}, 'banana'] }, children: [] },
+  { type: 'checkbox', props: { name: 'agree', label: 'Agree', checked: true }, children: [] },
+  { type: 'switch', props: { name: 'dark', label: 'Dark', checked: false }, children: [] },
+  { type: 'progress-bar', props: { value: 40, label: '40%' }, children: [] },
+  { type: 'code-block', props: { content: 'x = 1', language: 'python' }, children: [] },
+  { type: 'key-value', props: { entries: [{key: 'host', value: 'localhost'}] }, children: [] },
+  { type: 'table', props: { columns: [{key: 'name', label: 'Name'}] }, children: [] },
+  { type: 'alert', props: { severity: 'error', title: 'Boom', message: 'details' }, children: [] },
+  { type: 'status', props: { label: 'live', variant: 'ok' }, children: [] },
+  { type: 'empty', props: { message: 'nothing here' }, children: [] },
+  { type: 'breadcrumb', props: { items: [{label: 'Home', href: '/'}, {label: 'Here'}] }, children: [] },
+]};
+const root = window.forge.sdui_render(tree, mount);
+const [tabs, select, check, sw, prog, code, kv, table, alert, status, empty, crumb] = root.children;
+assert(tabs.children.length === 2 && tabs.children[1].style.fontWeight === '700', 'tabs active marked');
+assert(tabs.children[0].textContent === 'One', 'tab labels');
+const sel = select.children[1];
+assert(sel.tagName === 'SELECT' && sel.children.length === 3, 'select options + placeholder');
+assert(sel.children[1].textContent === 'Apple' && sel.children[2].value === 'banana', 'option shapes');
+const box = check.children[0];
+assert(box.type === 'checkbox' && box.checked === true && box.name === 'agree', 'checkbox state');
+const swbox = sw.children[0];
+assert(swbox.checked === false, 'switch unchecked state');
+const bar = prog.children[0];
+assert(bar.tagName === 'PROGRESS' && bar.value === 40 && bar.max === 100, 'progress value');
+assert(code.children[0].textContent === 'x = 1', 'code content');
+assert(kv.children[0].children[0].textContent === 'host', 'kv key');
+assert(table.children[0].children[0].children[0].textContent === 'Name', 'table header');
+assert(alert.children[0].textContent === 'Boom' && alert.children[1].textContent === 'details', 'alert text');
+assert(status.textContent === 'live' && status.dataset.variant === 'ok', 'status');
+assert(empty.children[0].textContent === 'nothing here', 'empty message');
+assert(crumb.children.length === 3, 'breadcrumb items + separator');
+console.log('SDUI_EXT_OK');
+"""
+    script_file = tmp_path / "extended.js"
+    script_file.write_text(driver, encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(script_file)], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "SDUI_EXT_OK" in proc.stdout, proc.stdout

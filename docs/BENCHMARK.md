@@ -116,6 +116,19 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.128（2026-12-12）— 参考渲染器覆盖面扩展（深化：14 原语分支）
+
+**对标深化（R2 续）**：0.2.125 渲染器只覆盖核心类型，其余走降级分支
+（能看不能用）。本轮按各原语 prop 契约补齐显示/输入面：
+
+**本轮改动**：tabs（活跃标记，原语无 command 契约故不伪造点击）、
+select（两形态 options）、checkbox/switch/radio/slider（原生控件状态反映）、
+progress-bar、status、alert、empty、code-block、key-value、
+table（只画 schema——行数据归状态绑定，渲染器不虚构）、breadcrumb。
+
+**判据**：`tests/test_sdui_renderer.py` +1（node 真实执行 12 类断言）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.127（2026-12-12）— forge.sdui 默认渲染器（深化：R2 收尾，gap_open 清零）
 
 **对标收尾（R2）**：四环（绑定/接线/契约/渲染器）齐备后，应用调用点仍需手写

@@ -150,6 +150,138 @@ BRIDGE_SCRIPT = r"""
         el = _sduiEl('div');
         if (p.size != null) el.style.height = _sduiPx(p.size);
         break; }
+      // 0.2.128: coverage extension — the remaining display/input primitives.
+      // Each case mirrors its primitive's prop contract exactly; where the
+      // primitive carries no command (tabs), click behavior is deliberately
+      // absent (selection arrives via the server's next tree).
+      case 'tabs': {
+        el = _sduiEl('div'); el.setAttribute && el.setAttribute('role', 'tablist');
+        el.style.display = 'flex'; el.style.gap = '4px';
+        for (const item of (p.items || [])){
+          const b = _sduiEl('button');
+          b.textContent = String(item.label != null ? item.label : item.value);
+          const isActive = (p.active != null && String(item.value) === String(p.active));
+          b.setAttribute && b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+          if (isActive) b.style.fontWeight = '700';
+          el.appendChild(b);
+        }
+        break; }
+      case 'breadcrumb': {
+        el = _sduiEl('nav');
+        (p.items || []).forEach((item, i) => {
+          if (i > 0) { const sep = _sduiEl('span'); sep.textContent = ' / '; el.appendChild(sep); }
+          const a = _sduiEl('a');
+          a.textContent = String(item.label != null ? item.label : '');
+          if (item.href) a.href = String(item.href);
+          el.appendChild(a);
+        });
+        break; }
+      case 'select': {
+        el = _sduiEl('label');
+        if (p.label){ const sp = _sduiEl('span'); sp.textContent = String(p.label); el.appendChild(sp); }
+        const sel = _sduiEl('select');
+        if (p.name) sel.name = String(p.name);
+        if (p.placeholder){ const o = _sduiEl('option'); o.textContent = String(p.placeholder); o.value = ''; o.disabled = true; sel.appendChild(o); }
+        for (const opt of (p.options || [])){
+          const o = _sduiEl('option');
+          if (opt && typeof opt === 'object'){ o.textContent = String(opt.label != null ? opt.label : opt.value); o.value = String(opt.value); }
+          else { o.textContent = String(opt); o.value = String(opt); }
+          sel.appendChild(o);
+        }
+        el.appendChild(sel);
+        break; }
+      case 'checkbox': case 'switch': {
+        el = _sduiEl('label');
+        const box = _sduiEl('input');
+        box.type = 'checkbox';
+        if (n.type === 'switch' && box.setAttribute) box.setAttribute('role', 'switch');
+        if (p.name) box.name = String(p.name);
+        box.checked = !!p.checked;
+        el.appendChild(box);
+        const sp = _sduiEl('span'); sp.textContent = (p.label != null ? String(p.label) : ''); el.appendChild(sp);
+        break; }
+      case 'radio': {
+        el = _sduiEl('div');
+        if (p.label){ const sp = _sduiEl('span'); sp.textContent = String(p.label); el.appendChild(sp); }
+        for (const opt of (p.options || [])){
+          const lab = _sduiEl('label');
+          const r = _sduiEl('input'); r.type = 'radio';
+          if (p.name) r.name = String(p.name);
+          if (opt && typeof opt === 'object'){ r.value = String(opt.value); lab.textContent = String(opt.label != null ? opt.label : opt.value); }
+          else { r.value = String(opt); lab.textContent = String(opt); }
+          lab.appendChild(r);
+          el.appendChild(lab);
+        }
+        break; }
+      case 'slider': {
+        el = _sduiEl('label');
+        if (p.label){ const sp = _sduiEl('span'); sp.textContent = String(p.label); el.appendChild(sp); }
+        const rng = _sduiEl('input'); rng.type = 'range';
+        if (p.name) rng.name = String(p.name);
+        if (p.min != null) rng.min = String(p.min);
+        if (p.max != null) rng.max = String(p.max);
+        if (p.step != null) rng.step = String(p.step);
+        if (p.value != null) rng.value = String(p.value);
+        el.appendChild(rng);
+        break; }
+      case 'progress-bar': {
+        el = _sduiEl('div');
+        const bar = _sduiEl('progress');
+        bar.max = 100; bar.value = (p.value != null ? Number(p.value) : 0);
+        el.appendChild(bar);
+        if (p.label){ const sp = _sduiEl('span'); sp.textContent = String(p.label); el.appendChild(sp); }
+        break; }
+      case 'status': {
+        el = _sduiEl('span');
+        if (p.variant) el.dataset && (el.dataset.variant = String(p.variant));
+        el.textContent = (p.label != null ? String(p.label) : '');
+        break; }
+      case 'alert': {
+        el = _sduiEl('div');
+        el.setAttribute && el.setAttribute('role', 'alert');
+        const sevColor = { error: '#b91c1c', warning: '#b45309', success: '#047857', info: '#1d4ed8' }[p.severity] || '#6b7280';
+        el.style.borderLeft = '4px solid ' + sevColor; el.style.padding = '8px 12px';
+        if (p.title){ const t = _sduiEl('div'); t.textContent = String(p.title); t.style.fontWeight = '600'; el.appendChild(t); }
+        if (p.message){ const m = _sduiEl('div'); m.textContent = String(p.message); el.appendChild(m); }
+        break; }
+      case 'empty': {
+        el = _sduiEl('div');
+        el.style.textAlign = 'center'; el.style.color = '#6b7280';
+        const m = _sduiEl('div'); m.textContent = (p.message != null ? String(p.message) : ''); el.appendChild(m);
+        break; }
+      case 'code-block': {
+        el = _sduiEl('pre');
+        const c = _sduiEl('code');
+        c.textContent = (p.content != null ? String(p.content) : '');
+        if (p.language) c.className = 'language-' + String(p.language);
+        el.appendChild(c);
+        break; }
+      case 'key-value': {
+        el = _sduiEl('div');
+        for (const e2 of (p.entries || [])){
+          const row2 = _sduiEl('div');
+          const k = _sduiEl('span'); k.textContent = String(e2.key); k.style.fontWeight = '600';
+          const v = _sduiEl('span'); v.textContent = (e2.value != null ? String(e2.value) : '');
+          row2.appendChild(k); row2.appendChild(document.createTextNode ? document.createTextNode(' ') : _sduiEl('span'));
+          row2.appendChild(v);
+          el.appendChild(row2);
+        }
+        break; }
+      case 'table': {
+        el = _sduiEl('table');
+        const head = _sduiEl('thead'); const hrow = _sduiEl('tr');
+        for (const col of (p.columns || [])){
+          const th = _sduiEl('th');
+          th.textContent = String(col.label != null ? col.label : col.key);
+          if (col.width != null) th.style.width = _sduiPx(col.width);
+          hrow.appendChild(th);
+        }
+        head.appendChild(hrow);
+        el.appendChild(head);
+        // rows arrive through the state binding (rows_key names a state path),
+        // not in the tree — the reference renderer draws the header schema.
+        const body = _sduiEl('tbody'); el.appendChild(body);
+        break; }
       default: {
         el = _sduiEl('div');
         if (el.dataset) el.dataset.sduiType = String(n.type);

@@ -3134,3 +3134,31 @@ Tauri 历史表仍为 0（分开记账不变）。
 全量：`1688 passed, 2 skipped`（0.2.126 基线）→ 加 1 条后 `1689 passed, 2 skipped`。
 
 ## 0.2.126
+## 0.2.128 — 参考渲染器覆盖面扩展（深化：14 个原语分支）（2026-12-12）
+
+**对标深化（R2 续）**：0.2.125 的参考渲染器只覆盖布局/文本/按钮等
+核心类型，其余原语走未知类型降级分支——能看不能用。本轮把显示/输入
+原语的主要面补齐（每个分支严格镜像其原语的 prop 契约）：
+
+- `tabs`：tab 按钮组，active 项aria-selected + 粗体标记（原语无 command
+  契约，点击不发任何东西——选中态由服务端下一次树表达）；
+- `select`：label + `<select>`，placeholder 为禁用首选项，options 两形态
+  （{label,value} 或裸字符串）均收；
+- `checkbox`/`switch`/`radio`/`slider`：原生控件 + checked/value/min/max
+  反映，switch 带 role=switch；
+- `progress-bar`：`<progress max=100>` + label；
+- `status`（variant 入 dataset）、`alert`（severity 边色与 role=alert）、
+  `empty`（居中提示）、`code-block`（pre/code + language 类）；
+- `key-value`：条目双列行；
+- `table`：只渲染 thead 列头——rows 数据由 rows_key 从状态绑定来、
+  不在树内，参考渲染器如实画 schema 不虚构行数据；
+- `breadcrumb`：链接 + 分隔符。
+
+**测试**（`tests/test_sdui_renderer.py` +1 条判据，node 真实执行）：
+12 类新原语一次渲染全断言——tabs 活跃标记、select 选项两形态、
+checkbox/switch 状态、progress 值、code 文本、kv 键、表头、alert 双行、
+status variant、empty 文案、breadcrumb 分隔计数。
+
+全量：`1689 passed, 2 skipped`（0.2.127 基线）→ 加 1 条后 `1690 passed, 2 skipped`。
+
+## 0.2.127
