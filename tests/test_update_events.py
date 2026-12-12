@@ -1,4 +1,5 @@
 """0.2.110/0.2.111 — update lifecycle events: the full progress/cancel/complete stream.
+0.2.130 adds download.installed — the install-ready handoff after completed.
 
 Before 0.2.110 the updater's progress callback existed but cancel was
 invisible: applicationUpdate.cancel returned nothing and the JS side had no
@@ -131,15 +132,30 @@ def test_success_emits_download_completed_with_the_path(tmp_path, monkeypatch):
     assert completed[0]["name"] == "app-windows.exe", completed
 
 
-def test_completed_is_the_last_terminal_of_the_stream(tmp_path, monkeypatch):
-    """progress events precede the completed terminal, and nothing follows it."""
+def test_completed_is_followed_by_installed_as_the_final_terminal(tmp_path, monkeypatch):
+    """0.2.130: progress -> completed -> installed, exactly one each, installed last."""
     updater, events, _ = _updater(tmp_path, monkeypatch=monkeypatch)
     updater.download()
     names = [e for e, _ in events]
-    assert names[-1] == "download.completed", names
-    assert "download.completed" in names, names
+    assert names[-1] == "download.installed", names
+    assert names.count("download.installed") == 1, names
     assert names.count("download.completed") == 1, names
     assert names.index("download.progress") < names.index("download.completed"), names
+    assert names.index("download.completed") < names.index("download.installed"), names
+
+
+def test_success_emits_download_installed_with_the_manifest(tmp_path, monkeypatch):
+    """0.2.130: the install-ready handoff carries the full check manifest."""
+    updater, events, _ = _updater(tmp_path, monkeypatch=monkeypatch)
+    result = updater.download()
+    assert result["code"] == 0, result
+    installed = [p for e, p in events if e == "download.installed"]
+    assert installed, events
+    payload = installed[0]
+    assert payload["downloadPath"] == result["downloadPath"], payload
+    assert payload["name"] == "app-windows.exe", payload
+    assert payload["manifest"]["code"] == 0, payload
+    assert payload["manifest"]["assets"][0]["name"] == "app-windows.exe", payload
 
 
 def test_cancelled_download_emits_no_completed(tmp_path, monkeypatch):
@@ -149,6 +165,15 @@ def test_cancelled_download_emits_no_completed(tmp_path, monkeypatch):
     result = updater.download()
     assert result["code"] == -2, result
     assert not any(e == "download.completed" for e, _ in events), events
+
+
+def test_cancelled_download_emits_no_installed(tmp_path, monkeypatch):
+    """0.2.130: nothing is install-ready after a cancel — no installed event."""
+    updater, events, _ = _updater(tmp_path, cancel_at_chunk=3,
+                                  monkeypatch=monkeypatch)
+    result = updater.download()
+    assert result["code"] == -2, result
+    assert not any(e == "download.installed" for e, _ in events), events
 
 
 # --- cancel is reported and stops the download -------------------------------------------

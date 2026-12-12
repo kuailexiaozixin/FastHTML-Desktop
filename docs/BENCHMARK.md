@@ -116,6 +116,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.130（2026-12-12）— 更新安装就绪事件 download.installed（深化）
+
+**对标深化**：Tauri updater 语义中「下载完成」之后还有「可安装交接」一步；
+我们的事件流此前止步于 completed（字节落盘），JS 侧无从得知验证已过的
+安装就绪信号与完整清单。本轮补第四终态：
+
+**本轮改动**：成功路径尾部（completed 之后、返回之前）发
+`download.installed`（桥面 `applicationUpdate.download.installed`），
+载荷 `{downloadPath, name, manifest}`（manifest 为 check() 完整字典）；
+失败/取消/签名拒绝路径不发；既有事件与返回形状逐字节不变。
+
+**判据**：`tests/test_update_events.py` +2 条（终态序判据同步更新）。
+**差距变化**：`gap_open` 仍为 0（深化项，补齐安装交接语义）。
+
 ### 0.2.129（2026-12-12）— 参考渲染器补展示面与 overlay 面（深化）
 
 **对标深化（R2 续）**：40 原语中未覆盖的展示面与 overlay 面本轮补齐——

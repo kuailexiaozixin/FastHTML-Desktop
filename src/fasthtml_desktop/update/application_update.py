@@ -113,6 +113,17 @@ class ApplicationUpdater:
         """
         self._emit_event("download.completed", payload)
 
+    def _emit_installed(self, payload: dict[str, Any]) -> None:
+        """The verified artifact is ready to install — the handoff point (0.2.130).
+
+        Fires ONLY on the path that already passed SHA-256 (and Ed25519 when
+        configured): completed meant "bytes landed", installed means "safe to
+        hand to the OS installer / relaunch". The payload carries the full
+        check manifest so a listener can show a real "update to X is ready —
+        restart to install?" prompt without re-running check().
+        """
+        self._emit_event("download.installed", payload)
+
     def check(self) -> dict[str, Any]:
         if not self.settings.application_update.enabled:
             return {"code": 1, "msg": "应用更新已关闭"}
@@ -226,6 +237,11 @@ class ApplicationUpdater:
                     # required) has LANDED — report the terminal success.
                     self._emit_completed({"downloadPath": str(path),
                                           "name": name})
+                    # 0.2.130: the verified artifact is install-ready — the
+                    # handoff a JS prompt ("restart to install?") waits for.
+                    self._emit_installed({"downloadPath": str(path),
+                                          "name": name,
+                                          "manifest": checked})
                     return {"code": 0, "msg": "下载程序包成功", "downloadPath": str(path)}
                 return {"code": -2, "msg": "下载程序包失败: " + result["msg"]}
         return {"code": -2, "msg": "下载程序包失败: 连接超时"}

@@ -3187,3 +3187,29 @@ data-grid 行、list 占位点名状态键、drawer 侧位宽、spinner 尺寸�
 全量：`1690 passed, 2 skipped`（0.2.128 基线）→ 加 1 条后 `1691 passed, 2 skipped`。
 
 ## 0.2.128
+## 0.2.130 — 更新安装就绪事件 download.installed（深化：生命周期第四终态）（2026-12-12）
+
+**生态位深化**：Tauri 的 updater 语义里「下载完成」之后还有一步——
+工件已验证、可交给安装器/重启替换。我们的事件流此前三终态
+（progress/cancelled/completed）止步于「字节落盘」，JS 侧拿到
+completed 后仍需自己持有 manifest 才能弹「重启安装？」。本轮补
+第四终态（成功路径尾部、completed 之后）：
+
+- `download.installed`（桥事件 `applicationUpdate.download.installed`）：
+  仅在 SHA-256（及配置了 publicKey 时的 Ed25519）全过后发，载荷
+  `{downloadPath, name, manifest}`——manifest 为 check() 的完整字典，
+  监听方无需重跑 check 即可拼「更新到 X 就绪」提示；
+- 失败/取消路径不发（取消、超时、签名拒绝、完整性不符全无）——
+  installed 只属于成功终态尾部，与 completed 恒成对、顺序恒定；
+- 既有事件与返回形状逐字节不变（纯加法）。
+
+**测试**（`tests/test_update_events.py` +2 条并更新 1 条终态序判据，
+RED→GREEN，变异自证）：
+installed 携带完整清单（code/assets/name/path 对齐返回）；
+序为 progress < completed < installed 且各自恰一；
+取消后无 installed。既有「completed 是最后一个终态」判据更新为
+「installed 是最后一个终态」。
+
+全量：`1691 passed, 2 skipped`（0.2.129 基线）→ 加 2 条后 `1693 passed, 2 skipped`。
+
+## 0.2.129
