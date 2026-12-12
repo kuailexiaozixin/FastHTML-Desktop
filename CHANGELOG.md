@@ -2947,3 +2947,27 @@ window_state 注释）；旧路径引用 grep 清零复核。
 全量：`1622 passed, 2 skipped`（0.2.118 基线，文档轮无新增测试）。
 
 ## 0.2.118
+## 0.2.120 — SDUI 无头树转储（深化：R3 首切片，rune 无头验证对偶）（2026-12-12）
+
+**对标深化（R3 落地第一块）**：rune 的验证闭环是「无头渲染 → 转储元素树 →
+脚本驱动」。我们的 SDUI 树本就是数据，缺的只是把它规范化吐出来的面。
+本轮补上这一块（PNG 面继续登记为无 API 面）：
+
+- `dump_tree(value)`：接受原语/`SDUINode`/dict/列表森林，归一化为
+  `{type, props, children}`（+ `if` 条件键）的 JSON 可序列化树——
+  等价的树必产**相等**的转储（agent diff 的地基）；
+- `dump_provider(name)`：无头渲染已注册 provider 并转储其树；
+  未知名字 `ValueError` 点名已注册清单（注册表纪律：永不静默回退）；
+- 非 JSON prop 值（Path/set/模型/任意对象）确定性强制转换（set 排序、
+  未识别类型 `str()`——转储永不因某个 prop 炸）；
+- 深度上限 + 环引用检测：超限/成环是 `ValueError`，绝不静默截断说谎；
+- 顶层 `fasthtml_desktop.dump_tree/dump_provider` 懒导出同步。
+
+**测试**（`tests/test_sdui_dump.py` 15 条判据，RED→GREEN，变异自证）：
+单原语、嵌套 dict 树、if 条件保留、列表森林合成根、片段拼接、
+模型树、等价双树相等、强制转换确定性、深度上限、环引用、未知类型、
+provider 无头端到端、未知 provider 点名清单。
+
+全量：`1622 passed, 2 skipped`（0.2.119 基线）→ 加 15 条后 `1637 passed, 2 skipped`。
+
+## 0.2.119

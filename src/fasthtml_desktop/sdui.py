@@ -29,6 +29,8 @@ Grouping:
 from __future__ import annotations
 
 import inspect
+from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field
@@ -733,3 +735,119 @@ def get_sdui_provider(
 def list_sdui_providers() -> list[str]:
     """Return a list of registered SDUI provider names."""
     return list(_SDUI_PROVIDERS.keys())
+
+
+# ---------------------------------------------------------------------------
+# Headless tree dump (0.2.120 — R3 first slice, rune headless-verification parity)
+# ---------------------------------------------------------------------------
+#
+# Rune's verification loop is: render headlessly, dump the element tree,
+# drive it with scripted input. Our SDUI tree is ALREADY data (dicts), so the
+# dump is the whole surface: a canonical, JSON-serialisable rendering of any
+# node value — primitives, models, plain dicts, or a provider's live tree —
+# that an agent/test can diff without a window. No pixels (pywebview exposes
+# no screenshot surface) — the tree is the inspection target.
+
+
+def _dump_jsonable(value: Any) -> Any:
+    """Coerce a prop value to plain JSON data (deterministic, lossy-by-rule).
+
+    Falls back to ``str(value)`` for anything outside the JSON universe: a
+    dump must never fail because a prop carried, say, a ``Path``.
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _dump_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_dump_jsonable(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return [_dump_jsonable(v) for v in sorted(value, key=repr)]
+    if isinstance(value, BaseModel):
+        return _dump_jsonable(value.model_dump(by_alias=True, exclude_none=True))
+    if isinstance(value, Path):
+        return str(value)
+    return str(value)
+
+
+def _dump_dict_node(raw: Mapping[str, Any], depth: int, max_depth: int,
+                    path_ids: set[int]) -> dict[str, Any]:
+    children: list[dict[str, Any]] = []
+    for child in raw.get("children") or []:
+        if isinstance(child, (list, tuple)):
+            # a nested fragment splices into the parent's child list
+            children.extend(_dump_node(c, depth + 1, max_depth, path_ids)
+                            for c in child)
+        else:
+            children.append(_dump_node(child, depth + 1, max_depth, path_ids))
+    dumped: dict[str, Any] = {
+        "type": str(raw.get("type", "node")),
+        "props": _dump_jsonable(raw.get("props") or {}),
+        "children": children,
+    }
+    if raw.get("if") is not None:
+        dumped["if"] = _dump_jsonable(raw.get("if"))
+    return dumped
+
+
+def _dump_node(value: Any, depth: int, max_depth: int,
+               path_ids: set[int]) -> dict[str, Any]:
+    if depth > max_depth:
+        raise ValueError(
+            f"SDUI 树深度超过上限 {max_depth}（疑似循环引用或异常深的树）")
+    marker = id(value)
+    if marker in path_ids:
+        raise ValueError("SDUI 树存在循环引用（同一对象出现在自己的子树中）")
+    path_ids.add(marker)
+    try:
+        if isinstance(value, _PrimitiveBase):
+            return _dump_dict_node(value.to_node(), depth, max_depth, path_ids)
+        if isinstance(value, SDUINode):
+            raw = value.model_dump(by_alias=True, exclude_none=True)
+            return _dump_dict_node(raw, depth, max_depth, path_ids)
+        if isinstance(value, Mapping):
+            return _dump_dict_node(value, depth, max_depth, path_ids)
+        if isinstance(value, BaseModel):
+            raw = value.model_dump(by_alias=True, exclude_none=True)
+            if isinstance(raw, Mapping):
+                return _dump_dict_node(raw, depth, max_depth, path_ids)
+            raise ValueError(
+                f"无法转储的模型类型: {type(value).__name__}（期望 SDUINode/基础原语/dict）")
+        raise ValueError(
+            f"无法转储的类型: {type(value).__name__}"
+            "（期望 SDUINode、_PrimitiveBase、dict 或 list）")
+    finally:
+        path_ids.discard(marker)
+
+
+def dump_tree(value: Any, *, max_depth: int = 64) -> dict[str, Any]:
+    """Canonical JSON-serialisable dump of an SDUI tree (0.2.120).
+
+    Accepts a single node (primitive, ``SDUINode``, plain dict) or a
+    list/tuple forest (wrapped in a synthetic ``root`` node). Every dumped
+    node has exactly ``type`` / ``props`` / ``children`` (+ ``if`` when the
+    source carried one), so two equivalent trees dump EQUAL — the property
+    an agent-side diff relies on. Excessive depth or a reference cycle is a
+    ``ValueError``, never a truncated silent lie.
+    """
+    if isinstance(value, (list, tuple)):
+        return {
+            "type": "root",
+            "props": {},
+            "children": [_dump_node(item, 1, max_depth, set()) for item in value],
+        }
+    return _dump_node(value, 0, max_depth, set())
+
+
+async def dump_provider(name: str, *, max_depth: int = 64) -> dict[str, Any]:
+    """Render provider *name* headlessly and dump its tree (0.2.120).
+
+    Unknown names raise ``ValueError`` listing what IS registered — the same
+    never-silent discipline as the registry itself.
+    """
+    provider = get_sdui_provider(name)
+    if provider is None:
+        raise ValueError(
+            f"未注册的 SDUI provider: {name!r}（已注册：{list_sdui_providers()}）")
+    tree, _initial_state = await provider()
+    return dump_tree(tree, max_depth=max_depth)

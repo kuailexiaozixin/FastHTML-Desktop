@@ -11,7 +11,7 @@ import importlib
 
 from .settings import Settings, SettingsError
 
-__version__ = "0.2.119"
+__version__ = "0.2.120"
 
 _LAZY = {
     "Application": ".application",
@@ -38,6 +38,9 @@ _LAZY = {
     "register_sdui_provider": ".sdui",
     "get_sdui_provider": ".sdui",
     "list_sdui_providers": ".sdui",
+    # 0.2.120: headless SDUI tree dump (rune-parity verification surface).
+    "dump_tree": ".sdui",
+    "dump_provider": ".sdui",
     # 0.2.43: the plugin/extension system (Tauri plugin parity).
     "Plugin": ".plugin",
 }
@@ -62,4 +65,4 @@ __all__ = ["__version__", "Settings", "SettingsError", "Application", "Bridge",
            "resource_path", "app_data_path", "build_mcp_server", "ROLES", "create_ui",
            "WindowChrome", "create_entry", "remove_entry", "entry_exists",
            "SDUINode", "node", "register_sdui_provider", "get_sdui_provider",
-           "list_sdui_providers", "Plugin"]
+           "list_sdui_providers", "dump_tree", "dump_provider", "Plugin"]
