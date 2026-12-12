@@ -11,7 +11,7 @@ import importlib
 
 from .settings import Settings, SettingsError
 
-__version__ = "0.2.120"
+__version__ = "0.2.121"
 
 _LAZY = {
     "Application": ".application",
@@ -41,6 +41,11 @@ _LAZY = {
     # 0.2.120: headless SDUI tree dump (rune-parity verification surface).
     "dump_tree": ".sdui",
     "dump_provider": ".sdui",
+    # 0.2.121: reactive state->view binding (R2 first slice).
+    "ReactiveProvider": ".sdui",
+    "register_reactive_provider": ".sdui",
+    "get_reactive_provider": ".sdui",
+    "list_reactive_providers": ".sdui",
     # 0.2.43: the plugin/extension system (Tauri plugin parity).
     "Plugin": ".plugin",
 }
@@ -65,4 +70,6 @@ __all__ = ["__version__", "Settings", "SettingsError", "Application", "Bridge",
            "resource_path", "app_data_path", "build_mcp_server", "ROLES", "create_ui",
            "WindowChrome", "create_entry", "remove_entry", "entry_exists",
            "SDUINode", "node", "register_sdui_provider", "get_sdui_provider",
-           "list_sdui_providers", "dump_tree", "dump_provider", "Plugin"]
+           "list_sdui_providers", "dump_tree", "dump_provider",
+           "ReactiveProvider", "register_reactive_provider",
+           "get_reactive_provider", "list_reactive_providers", "Plugin"]

@@ -29,6 +29,7 @@ Grouping:
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -851,3 +852,121 @@ async def dump_provider(name: str, *, max_depth: int = 64) -> dict[str, Any]:
             f"未注册的 SDUI provider: {name!r}（已注册：{list_sdui_providers()}）")
     tree, _initial_state = await provider()
     return dump_tree(tree, max_depth=max_depth)
+
+
+# ---------------------------------------------------------------------------
+# Reactive binding (0.2.121 — R2 first slice, gpui/rune parity on the model)
+# ---------------------------------------------------------------------------
+#
+# gpui's loop: mutate a plain struct, call cx.notify(), the framework redraws.
+# rune's loop: a view(state) function re-executes against current state.
+# Ours (honestly, in webview terms): a ``view(state) -> tree`` pure function
+# over a held state dict; ``update(patch)`` merges and re-renders, so the
+# tree is ALWAYS ``view(current_state)`` — never a hand-mutated snapshot.
+# Delivery stays app-owned (the framework has no render loop to owned):
+# the app ships tree() however it ships trees today, typically by emitting
+# the update() result through the bridge for the JS renderer to repaint.
+
+
+class ReactiveProvider:
+    """A state-bound SDUI provider: ``view(state)`` rendered on demand (0.2.121).
+
+    ``update(patch)`` shallow-merges *patch* into the held state and returns
+    the freshly rendered (canonical) tree; a non-empty patch also fires
+    ``on_change(new_tree)`` when one was supplied — the app's cue to push the
+    tree to the window. ``view`` receives a COPY of the state, so a view can
+    never mutate the binding's source of truth.
+    """
+
+    def __init__(self, view: Callable[[dict[str, Any]], Any],
+                 initial_state: Mapping[str, Any],
+                 on_change: Callable[[dict[str, Any]], None] | None = None) -> None:
+        if not callable(view):
+            raise ValueError(f"ReactiveProvider 的 view 必须是可调用对象: {view!r}")
+        if not isinstance(initial_state, Mapping):
+            raise ValueError(
+                f"ReactiveProvider 的 initial_state 必须是 dict，得到 {initial_state!r}")
+        self._view = view
+        self._state: dict[str, Any] = dict(initial_state)
+        self._on_change = on_change
+        self._lock = threading.Lock()
+
+    @property
+    def state(self) -> dict[str, Any]:
+        """A defensive copy of the current state."""
+        with self._lock:
+            return dict(self._state)
+
+    def tree(self) -> dict[str, Any]:
+        """Render ``view(state)`` now, canonicalised via :func:`dump_tree`."""
+        with self._lock:
+            rendered = self._view(dict(self._state))
+            return dump_tree(rendered)
+
+    def update(self, patch: Mapping[str, Any]) -> dict[str, Any]:
+        """Merge *patch* into the state and return the fresh tree.
+
+        An empty patch is a no-op render (no ``on_change``); a real change
+        notifies the sink with the new tree, under the lock, so concurrent
+        updaters never observe interleaved state.
+        """
+        if not isinstance(patch, Mapping):
+            raise ValueError(f"update 的 patch 必须是 dict，得到 {patch!r}")
+        with self._lock:
+            if patch:
+                self._state.update(patch)
+            rendered = dump_tree(self._view(dict(self._state)))
+            notify = self._on_change if patch else None
+        if notify is not None:
+            try:
+                notify(rendered)
+            except Exception:
+                pass     # a failing sink must never break the binding (emit discipline)
+        return rendered
+
+    def dump(self) -> dict[str, Any]:
+        """``dump_tree`` of the current render — == ``tree()`` today (0.2.121)."""
+        return self.tree()
+
+    async def _as_provider(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The legacy provider contract: ``(current_tree, current_state)``."""
+        return self.tree(), self.state
+
+
+_REACTIVE_PROVIDERS: dict[str, ReactiveProvider] = {}
+
+
+def register_reactive_provider(
+    name: str,
+    view: Callable[[dict[str, Any]], Any],
+    initial_state: Mapping[str, Any],
+    on_change: Callable[[dict[str, Any]], None] | None = None,
+) -> ReactiveProvider:
+    """Register a reactive binding under *name* and return the live provider.
+
+    Same registry discipline as :func:`register_sdui_provider` (non-empty
+    name, duplicates refused by name). The binding is ALSO registered in the
+    classic provider registry via an async adapter, so existing consumers
+    (``await get_sdui_provider(name)()``, now including :func:`dump_provider`)
+    see the CURRENT tree — registering a classic provider under the same name
+    afterwards is refused as a duplicate, by the shared registry's own rule.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("reactive provider 名称必须是非空字符串")
+    name = name.strip()
+    if name in _REACTIVE_PROVIDERS:
+        raise ValueError(f"reactive provider 已注册: {name}（重复注册已拒绝）")
+    provider = ReactiveProvider(view, initial_state, on_change=on_change)
+    register_sdui_provider(name, provider._as_provider)
+    _REACTIVE_PROVIDERS[name] = provider
+    return provider
+
+
+def get_reactive_provider(name: str) -> ReactiveProvider | None:
+    """Return the reactive binding for *name*, or ``None`` if not registered."""
+    return _REACTIVE_PROVIDERS.get(name)
+
+
+def list_reactive_providers() -> list[str]:
+    """Return the registered reactive provider names."""
+    return list(_REACTIVE_PROVIDERS.keys())

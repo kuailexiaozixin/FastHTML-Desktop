@@ -2971,3 +2971,34 @@ provider 无头端到端、未知 provider 点名清单。
 全量：`1622 passed, 2 skipped`（0.2.119 基线）→ 加 15 条后 `1637 passed, 2 skipped`。
 
 ## 0.2.119
+
+## 0.2.121 — 响应式 SDUI 绑定（深化：R2 首切片，状态→树的声明式面）（2026-12-12）
+
+**对标深化（R2 落地第一块）**：gpui 的循环是「改 struct → cx.notify() →
+重绘」，rune 是 `view(state)` 函数对当前状态重执行。本框架此前只有静态
+快照的 provider（注册即定格）。本轮补上绑定模型（交付仍归应用代码，框架
+不持有渲染循环——见 §0 R2 口径）：
+
+- `ReactiveProvider(view, initial_state, on_change=None)`：
+  - `tree()` = `dump_tree(view(状态副本))`——树恒等于 view(当前状态)；
+  - `update(patch)` 浅合并 patch → 返回新树；非空 patch 触发 `on_change`，
+    失败的 sink 绝不炸 update（emit 纪律）；
+  - view 拿到状态副本，无法篡改绑定内部状态；`state` 属性亦为防御副本；
+- 注册表三件套（`register/get/list_reactive_providers`）与既有 provider
+  注册表同纪律（名字非空、重复拒绝点名）；
+- **与经典注册表互通**：响应式绑定同时注册进 `_SDUI_PROVIDERS`，
+  既有消费（`await provider()`、`dump_provider`）直接看到**当前**树；
+  反向的同名经典注册被共享注册表的重复规则拒绝；
+- 顶层懒导出：`ReactiveProvider`、`register_reactive_provider`、
+  `get_reactive_provider`、`list_reactive_providers`。
+
+**测试**（`tests/test_sdui_reactive.py` 20 条判据，RED→GREEN，变异自证）：
+初态渲染、update 合并重渲、不变式（任意 update 序列后 tree() == view(state)）、
+on_change 携带新树且空 patch 不发、sink 抛错不炸 update、view 篡改隔离
+（副本语义）、构造副本、state 防御副本、三处校验、
+注册往返、重复注册拒绝、dump_provider 互通（渲染当前状态）、
+经典注册同名拒绝、view 错误在渲染时暴露而非注册时。
+
+全量：`1637 passed, 2 skipped`（0.2.120 基线）→ 加 20 条后 `1657 passed, 2 skipped`。
+
+## 0.2.120
