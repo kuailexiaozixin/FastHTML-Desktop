@@ -88,6 +88,18 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.91（2026-12-12）— `window.setSize` / `window.setPosition`（深化：几何写入面）
+
+**对标发现（生态位深化）**：window 组此前只能读几何不能写——Tauri 的
+window API 有 setSize/setPosition。
+
+**本轮改动**：`window.setSize`（边界同 restore 护栏 [120,16384]）/
+`window.setPosition`（负坐标合法、sanity 上限）两命令，label 解析与
+错误纪律与既有窗口方法一致；核心注册表 18→20、window 组 6→8。
+
+**判据**：`tests/test_window_set_geometry.py` 25 条。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.90（2026-12-12）— `fs.copy` 显式覆盖（深化）
 
 **对标发现（生态位深化）**：0.2.85 的 copy 对已存在文件静默覆盖、

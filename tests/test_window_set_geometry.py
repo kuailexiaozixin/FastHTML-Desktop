@@ -1,0 +1,183 @@
+"""0.2.91 — window.setSize / window.setPosition (geometry writers).
+
+Before 0.2.91 the window group could READ geometry (window.getState) but not
+WRITE it: an app that wants a "remember my size" or "snap to this monitor"
+flow had to drop to pywebview directly. Tauri's window API has setSize/
+setPosition; this adds both under the SAME label resolution and validation
+discipline as window.getState (bounds mirror window_state's restore rails).
+
+Each test is a mutation check: revert the 0.2.91 methods and this file goes red.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from fasthtml_desktop import Application
+from fasthtml_desktop.settings import Settings
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    p = tmp_path / "forge.toml"
+    p.write_text(
+        '[project]\nname="WG"\nslug="wgt"\nversion="1.0.0"\n'
+        'identifier="com.x.wgt"\ndeveloper="D"\nformat=6\n'
+        '[compatibility]\npythonApi="1"\njavascriptApi="1"\ndataSchema="1"\n',
+        encoding="utf-8",
+    )
+    return Settings.load(p)
+
+
+class _FakeWindow:
+    def __init__(self):
+        self.width, self.height = 800, 600
+        self.x, self.y = 10, 20
+        self.on_top = False
+        self.resizes: list[tuple[int, int]] = []
+        self.moves: list[tuple[int, int]] = []
+
+    def resize(self, w, h):
+        self.resizes.append((w, h))
+        self.width, self.height = w, h
+
+    def move(self, x, y):
+        self.moves.append((x, y))
+        self.x, self.y = x, y
+
+
+@pytest.fixture
+def app(settings):
+    a = Application(settings)
+    a.window = _FakeWindow()          # primary
+    return a
+
+
+def _call(a, method, params=None):
+    return a.bridge.call(method, params)
+
+
+# --- setSize -------------------------------------------------------------------------
+
+def test_set_size_resizes_the_primary(app):
+    res = _call(app, "window.setSize", {"width": 1280, "height": 720})
+    assert res["ok"] and res["data"] is True, res
+    assert app.window.resizes == [(1280, 720)]
+    # and getState reflects it (read/write coherence)
+    state = _call(app, "window.getState")["data"]
+    assert state["width"] == 1280 and state["height"] == 720, state
+
+
+def test_set_size_accepts_the_bounds_boundaries(app):
+    for w, h in ((120, 120), (16384, 16384)):
+        res = _call(app, "window.setSize", {"width": w, "height": h})
+        assert res["ok"], (w, h, res)
+    assert app.window.resizes == [(120, 120), (16384, 16384)]
+
+
+@pytest.mark.parametrize("params", [
+    {"width": 119, "height": 600},                    # below minimum
+    {"width": 16385, "height": 600},                  # above maximum
+    {"width": 800, "height": 119},
+    {"width": "800", "height": 600},                  # not an int
+    {"width": True, "height": 600},                   # bool is not an int
+    {"width": 800.5, "height": 600},                  # float
+    {"width": 800},                                   # missing height
+    {"height": 600},                                  # missing width
+    {},                                               # both missing
+])
+def test_set_size_rejects_bad_geometry(app, params):
+    res = _call(app, "window.setSize", params)
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (params, res)
+    assert app.window.resizes == [], "no resize may happen on invalid input"
+
+
+def test_set_size_error_names_the_field(app):
+    res = _call(app, "window.setSize", {"width": 119, "height": 600})
+    assert "width" in res["error"]["message"], res["error"]
+
+
+# --- setPosition ----------------------------------------------------------------------
+
+def test_set_position_moves_the_primary(app):
+    res = _call(app, "window.setPosition", {"x": -1920, "y": 1080})
+    assert res["ok"] and res["data"] is True, res
+    assert app.window.moves == [(-1920, 1080)]
+
+
+def test_set_position_allows_negative_coordinates(app):
+    """Multi-monitor: negative x/y are legitimate (unlike sizes)."""
+    res = _call(app, "window.setPosition", {"x": -100, "y": -50})
+    assert res["ok"], res
+    assert app.window.moves == [(-100, -50)]
+
+
+@pytest.mark.parametrize("params", [
+    {"x": 100001, "y": 0},       # beyond the sanity magnitude
+    {"x": 0, "y": -100001},
+    {"x": "left", "y": 0},       # not an int
+    {"x": 1.5, "y": 0},          # float
+    {"x": 0},                    # missing y
+])
+def test_set_position_rejects_bad_geometry(app, params):
+    res = _call(app, "window.setPosition", params)
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", (params, res)
+    assert app.window.moves == [], "no move may happen on invalid input"
+
+
+# --- labels -----------------------------------------------------------------------------
+
+def test_set_size_with_a_label_targets_that_window(app):
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setSize",
+                {"width": 640, "height": 480, "window": "aux"})
+    assert res["ok"], res
+    assert secondary.resizes == [(640, 480)]
+    assert app.window.resizes == [], "the primary must be untouched"
+
+
+def test_set_position_with_a_label_targets_that_window(app):
+    secondary = _FakeWindow()
+    app.open_window(secondary, label="aux")
+    res = _call(app, "window.setPosition",
+                {"x": 300, "y": 400, "window": "aux"})
+    assert res["ok"], res
+    assert secondary.moves == [(300, 400)]
+    assert app.window.moves == []
+
+
+def test_unknown_label_is_refused(app):
+    res = _call(app, "window.setSize",
+                {"width": 800, "height": 600, "window": "ghost"})
+    assert res["ok"] is False and res["error"]["code"] == "INVALID_PARAMS", res
+    assert "ghost" in res["error"]["message"], res["error"]
+
+
+# --- gating ---------------------------------------------------------------------------------
+
+def test_geometry_writers_are_gated_with_the_window_group(settings):
+    app = Application(settings, core_api=["storage"])
+    for method in ("window.setSize", "window.setPosition"):
+        res = app.bridge.call(method, {"width": 800, "height": 600, "x": 0, "y": 0})
+        assert res["ok"] is False and res["error"]["code"] == "METHOD_NOT_FOUND", (method, res)
+
+
+def test_geometry_writers_granted_with_the_window_group(settings):
+    app = Application(settings, core_api=["window"])
+    app.window = _FakeWindow()
+    assert "window.setSize" in app.bridge.methods
+    assert "window.setPosition" in app.bridge.methods
+    assert _call(app, "window.setSize", {"width": 800, "height": 600})["ok"] is True
+
+
+def test_window_group_now_has_eight_commands(settings):
+    register = Application(settings)
+    window_methods = {m for m in register.bridge.methods if m.startswith("window.")}
+    assert window_methods == {
+        "window.getState", "window.minimize", "window.maximize", "window.restore",
+        "window.toggleFullscreen", "window.close",
+        "window.setSize", "window.setPosition",
+    }, window_methods

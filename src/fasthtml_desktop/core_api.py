@@ -48,6 +48,9 @@ def build_core_api_registry(
         "window.restore": system.restore_window,
         "window.toggleFullscreen": system.toggle_fullscreen,
         "window.close": system.close_window,
+        # 0.2.91: geometry writers (the read side is window.getState above).
+        "window.setSize": system.set_window_size,
+        "window.setPosition": system.set_window_position,
         "storage.get": storage.get,
         "storage.set": storage.set,
         "storage.delete": storage.delete,

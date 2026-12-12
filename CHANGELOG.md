@@ -2,6 +2,28 @@
 
 # Changelog
 
+## 0.2.91 — `window.setSize` / `window.setPosition`（深化：窗口几何写入面）（2026-12-12）
+
+**生态位深化**：window 组此前只能读几何（`window.getState`），不能写——
+想做「记住我的尺寸」「吸附到这块显示器」的应用只能直达 pywebview。
+Tauri 的 window API 有 setSize/setPosition，本轮补齐（同一 label 解析与校验纪律）：
+
+- `window.setSize {width, height, window?}` → `resize(w, h)`；
+  宽高严格 int（bool 不是 int），边界与窗口状态恢复护栏同口径
+  [120, 16384]——这里写下的尺寸，明天 `restore` 必认；
+- `window.setPosition {x, y, window?}` → `move(x, y)`；
+  负坐标合法（多显示器），仅设 |v|≤100000 的 sanity 上限；
+- 错误纯净：坏几何在触碰窗口前拒绝（resize/move 零调用判据钉死），
+  未知 label 沿用 `_resolve_window` 的 `INVALID_PARAMS`（点名可用 label）；
+- 核心注册表 18→20 条，window 组 6→8（既有计数判据同步更新）。
+
+**测试**（`tests/test_window_set_geometry.py` 25 条判据，RED→GREEN，变异自证）：
+主窗口 setSize/setPosition 往返（含与 getState 的读写一致性）、边界值接受（120/16384）、
+负坐标接受；坏几何 9+5 参数化（越界/类型/缺失/bool/float）全拒且零副作用；
+错误点名字段；label 寻址只动目标窗口；未知 label 拒；门控随 window 组。
+
+全量：`1436 passed, 2 skipped`（0.2.90 基线）→ 加 25 条后 `1461 passed, 2 skipped`。
+
 ## 0.2.90 — `fs.copy` 显式覆盖（深化：覆盖必须明示，move 永远拒绝覆盖）（2026-12-12）
 
 **生态位深化**：0.2.85 的 copy 对已存在文件是静默覆盖（`copy2` 的默认）、

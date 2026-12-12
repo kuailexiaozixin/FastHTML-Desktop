@@ -136,7 +136,7 @@ def test_core_plugins_visible_on_the_application(app):
         "system", "window", "storage", "applicationUpdate"]
 
 
-def test_the_18_commands_are_on_the_bridge(app):
+def test_the_20_commands_are_on_the_bridge(app):
     expected = set(build_core_api_registry(
         system=app.system, storage=app.storage,
         application_updater=app.application_updater))
@@ -195,4 +195,4 @@ def test_core_api_empty_registers_nothing(settings):
 
 def test_core_api_none_leaves_everything(app):
     app2 = Application(app.settings, core_api=None)
-    assert len(dict(app2.bridge.methods)) == 18
+    assert len(dict(app2.bridge.methods)) == 20

@@ -40,6 +40,34 @@ def _normalize_file_types(file_types: Any) -> tuple[str, ...]:
     )
 
 
+def _geometry_dimension(value: Any, field: str, minimum: int, maximum: int) -> int:
+    """Validate a window width/height (0.2.91): strict int within bounds.
+
+    Mirrors ``window_state.read``'s discipline exactly (bool is not an int;
+    the bounds are the restore guard rails), so a size written here is a
+    size ``restore`` will accept.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BridgeError("INVALID_PARAMS", f"{field} 必须是整数，得到 {value!r}")
+    if not (minimum <= value <= maximum):
+        raise BridgeError("INVALID_PARAMS", f"{field} 必须在 [{minimum}, {maximum}] 内，得到 {value}")
+    return value
+
+
+def _geometry_position(value: Any, field: str) -> int:
+    """Validate a window x/y (0.2.91): any int within a sanity magnitude.
+
+    Negative coordinates are legitimate (multi-monitor layouts); the cap
+    is a sanity bound against absurd values, not a screen clamp — the
+    window itself may legitimately cross edges.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BridgeError("INVALID_PARAMS", f"{field} 必须是整数，得到 {value!r}")
+    if abs(value) > 100000:
+        raise BridgeError("INVALID_PARAMS", f"{field} 超出合理范围（|v| <= 100000），得到 {value}")
+    return value
+
+
 class SystemService:
     def __init__(self, settings: Settings, window: Callable[[], Any]) -> None:
         self.settings = settings
@@ -183,6 +211,25 @@ class SystemService:
 
     def close_window(self, window: str = "") -> bool:
         self._resolve_window(window).destroy(); return True
+
+    # 0.2.91: geometry writers (the read side is get_window_state above).
+    # Bounds mirror window_state's restore guard rails so a size written here
+    # is a size restore() will accept tomorrow.
+    def set_window_size(self, width: Any = None, height: Any = None, window: str = "") -> bool:
+        from ..window_state import _WINDOW_MAX_SIDE, _WINDOW_MIN_SIDE
+
+        target = self._resolve_window(window)
+        w = _geometry_dimension(width, "width", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
+        h = _geometry_dimension(height, "height", _WINDOW_MIN_SIDE, _WINDOW_MAX_SIDE)
+        target.resize(w, h)
+        return True
+
+    def set_window_position(self, x: Any = None, y: Any = None, window: str = "") -> bool:
+        target = self._resolve_window(window)
+        px = _geometry_position(x, "x")
+        py = _geometry_position(y, "y")
+        target.move(px, py)
+        return True
 
     def _require_window(self) -> Any:
         window = self._window()
