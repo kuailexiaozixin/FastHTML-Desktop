@@ -237,7 +237,43 @@ class SystemService:
     def get_window_state(self, window: str = "") -> dict[str, Any]:
         target = self._resolve_window(window)
         return {"x": int(target.x), "y": int(target.y), "width": int(target.width),
-                "height": int(target.height), "onTop": bool(target.on_top)}
+                "height": int(target.height), "onTop": bool(target.on_top),
+                # 0.2.106: fullscreen + hosting-monitor index (additive keys;
+                # monitor is None when screens are unavailable — the state
+                # read itself never fails for want of a screen list).
+                "fullscreen": bool(getattr(target, "fullscreen", False)),
+                "monitor": self._hosting_monitor_index(target)}
+
+    @staticmethod
+    def _hosting_index(screens: list[Any], cx: int, cy: int) -> int:
+        """Index of the screen hosting point (cx, cy) (0.2.97/0.2.106).
+
+        The containing screen wins; a point on no screen takes the NEAREST
+        by center distance (same rule getMonitor has always used).
+        """
+        best_i, best_d = 0, None
+        for i, screen in enumerate(screens):
+            sx = int(getattr(screen, "x", 0))
+            sy = int(getattr(screen, "y", 0))
+            sw, sh = int(screen.width), int(screen.height)
+            if sx <= cx < sx + sw and sy <= cy < sy + sh:
+                return i
+            dx = max(sx - cx, 0, cx - (sx + sw - 1))
+            dy = max(sy - cy, 0, cy - (sy + sh - 1))
+            dist = dx * dx + dy * dy
+            if best_d is None or dist < best_d:
+                best_i, best_d = i, dist
+        return best_i
+
+    def _hosting_monitor_index(self, target: Any) -> int | None:
+        """The hosting screen's index for *target*, or None (0.2.106)."""
+        try:
+            screens = self._screens()
+        except Exception:
+            return None
+        cx = int(target.x) + int(target.width) // 2
+        cy = int(target.y) + int(target.height) // 2
+        return self._hosting_index(screens, cx, cy)
 
     def _screens(self) -> list[Any]:
         """The platform's screen list, or MONITOR_UNAVAILABLE (0.2.97/0.2.98)."""
@@ -312,26 +348,7 @@ class SystemService:
         screens = self._screens()
         cx = int(target.x) + int(target.width) // 2
         cy = int(target.y) + int(target.height) // 2
-
-        def _rect(screen: Any) -> tuple[int, int, int, int]:
-            return (int(getattr(screen, "x", 0)), int(getattr(screen, "y", 0)),
-                    int(screen.width), int(screen.height))
-
-        chosen = None
-        for screen in screens:
-            sx, sy, sw, sh = _rect(screen)
-            if sx <= cx < sx + sw and sy <= cy < sy + sh:
-                chosen = screen
-                break
-        if chosen is None:
-            def _dist(screen: Any) -> float:
-                sx, sy, sw, sh = _rect(screen)
-                dx = max(sx - cx, 0, cx - (sx + sw - 1))
-                dy = max(sy - cy, 0, cy - (sy + sh - 1))
-                return dx * dx + dy * dy
-
-            chosen = min(screens, key=_dist)
-        return self._describe_screen(chosen)
+        return self._describe_screen(screens[self._hosting_index(screens, cx, cy)])
 
     def minimize_window(self, window: str = "") -> bool:
         self._resolve_window(window).minimize(); return True

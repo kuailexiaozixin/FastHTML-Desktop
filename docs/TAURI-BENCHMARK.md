@@ -88,6 +88,17 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.106（2026-12-12）— `window.getState` 富化（深化）
+
+**对标发现（生态位深化）**：写面已齐（setSize/setMonitor/setFullscreen），
+读面 getState 仍停在最初五字段——全屏态与宿主屏不可观测。
+
+**本轮改动**：getState 加 `fullscreen` 与 `monitor`（宿主屏索引，中心判定
+与 getMonitor 共用 `_hosting_index`，无屏时 null 不炸整查）。纯加法。
+
+**判据**：`tests/test_window_set_geometry.py` +5 条（labels 精确断言同步更新）。
+**差距变化**：`gap_open` 仍为 0（深化项）。
+
 ### 0.2.105（2026-12-12）— download_dir 根治（深化：更新下载改走 app_data_dir）
 
 **根源修复（0.2.103 污染事件的框架侧收尾）**：`download_dir` 此前硬派生

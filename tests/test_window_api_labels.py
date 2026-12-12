@@ -117,10 +117,19 @@ def test_close_window_by_label(service):
     assert _main.calls == []
 
 
-def test_get_window_state_by_label(service):
+def test_get_window_state_by_label(service, monkeypatch):
+    import sys as _sys
+    from types import SimpleNamespace as _NS
+
+    # 0.2.106: getState gained fullscreen + monitor keys; stub the screen
+    # list so the monitor index is deterministic (the fake window's center
+    # (410, 320) sits on this one screen -> index 0).
+    monkeypatch.setitem(_sys.modules, "webview",
+                        _NS(screens=[_NS(x=0, y=0, width=1920, height=1080)]))
     svc, _main, second = service
     state = svc.get_window_state(window="second")
-    assert state == {"x": 10, "y": 20, "width": 800, "height": 600, "onTop": False}
+    assert state == {"x": 10, "y": 20, "width": 800, "height": 600, "onTop": False,
+                     "fullscreen": False, "monitor": 0}
 
 
 def test_primary_is_addressable_by_its_label(service):

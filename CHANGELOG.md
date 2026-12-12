@@ -2,6 +2,24 @@
 
 # Changelog
 
+## 0.2.106 — `window.getState` 富化（深化：fullscreen + 宿主显示器索引）（2026-12-12）
+
+**生态位深化**：窗口组写面已齐（setSize/setPosition/setFullscreen/setMonitor），
+但读面 `getState` 仍是最初的五字段——不知道窗口是否全屏、宿在本机第几块屏。
+本轮加两键（纯加法）：
+
+- `fullscreen`：窗口当前全屏态（0.2.94 显式设置的可观测对偶）；
+- `monitor`：宿主屏索引（进 `getAllMonitors` 列表的下标）；中心判定与
+  getMonitor 共用 `_hosting_index`（完全离屏取最近——两面永远一致，判据钉死）；
+  屏幕不可用时为 `null`——getState 本身不因取不到屏而失败。
+
+**测试**（`tests/test_window_set_geometry.py` +5 条判据 + labels 精确断言更新，RED→GREEN，变异自证）：
+fullscreen 双态反映、双屏索引正确、索引与 getMonitor/getAllMonitors 三方一致、
+无屏时 monitor=null 而其余字段照常、离屏取最近索引；
+labels 测试的精确字典同步加两键（假单屏下 monitor=0 确定性）。
+
+全量：`1541 passed, 2 skipped`（0.2.105 基线）→ 加 5 条后 `1546 passed, 2 skipped`。
+
 ## 0.2.105 — download_dir 根治（深化：更新下载改走 app_data_dir 派生）（2026-12-12）
 
 **根源修复**：0.2.103 续传开发中发现端到端测试把下载写进真实用户的

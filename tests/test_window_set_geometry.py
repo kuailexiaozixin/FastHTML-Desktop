@@ -612,3 +612,51 @@ def test_clamped_size_is_what_gets_persisted(app, monkeypatch):
     assert res["data"]["persisted"] is True, res["data"]
     stored = app.window_state_manager().read()
     assert (stored["width"], stored["height"]) == (1920, 1080), stored
+
+
+# --- getState enrichment (0.2.106): fullscreen + hosting monitor index ---------------------
+
+def test_get_state_reports_fullscreen(app):
+    assert _call(app, "window.getState")["data"]["fullscreen"] is False
+    app.window.fullscreen = True
+    assert _call(app, "window.getState")["data"]["fullscreen"] is True
+
+
+def test_get_state_reports_the_hosting_monitor_index(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    app.window.x, app.window.y = 2000, 100     # center on the second screen
+    state = _call(app, "window.getState")["data"]
+    assert state["monitor"] == 1, state
+
+
+def test_get_state_monitor_agrees_with_get_monitor(app, monkeypatch):
+    """The index in getState and getMonitor describe the SAME screen."""
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 2560, 1440),
+    ])
+    app.window.x, app.window.y = 2100, 100
+    state = _call(app, "window.getState")["data"]
+    monitors = _call(app, "window.getAllMonitors")["data"]
+    assert monitors[state["monitor"]]["x"] == 1920, (state, monitors)
+    assert _call(app, "window.getMonitor")["data"] == monitors[state["monitor"]]
+
+
+def test_get_state_monitor_is_none_without_screens(app, monkeypatch):
+    """Screens unavailable: monitor is None, the rest of state still reads."""
+    _install_fake_webview(monkeypatch, [])
+    state = _call(app, "window.getState")["data"]
+    assert state["monitor"] is None, state
+    assert state["width"] == 800 and state["fullscreen"] is False, state
+
+
+def test_get_state_monitor_offscreen_uses_nearest(app, monkeypatch):
+    _install_fake_webview(monkeypatch, [
+        _screen(0, 0, 1920, 1080),
+        _screen(1920, 0, 1920, 1080),
+    ])
+    app.window.x, app.window.y = 9000, 9000
+    assert _call(app, "window.getState")["data"]["monitor"] == 1
