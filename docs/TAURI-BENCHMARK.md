@@ -88,6 +88,20 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.65（2026-12-12）— MCP 工具面插件化（"任意功能都插件"第五站）
+
+**对标发现（顶层规则延续）**：智能体工具集此前是 `mcp/server.py` 的手写表
+（`_BUILTIN_MODULES` + `_BUILTIN_TOOL_NAMES`），加/删工具要改框架源码。
+
+**本轮改动**：`mcp/tools_plugin.py` 的工具插件协议（`McpToolPlugin(Plugin)`
++ `tools()`），六个 vendored 工具模块变为六个第一方插件（15 个工具）；
+`collect_mcp_tools` 单一收集点；`build_mcp_server(..., plugins=...)`
+可显式替换（None=内建+注册）。**角色过滤与工具签名零变化**。
+
+**判据**：`tests/test_mcp_tool_plugins.py` 16 条。
+**差距变化**：`gap_open` 仍为 0（深化项），"Everything is a plugin" 覆盖
+RPC 核心、CLI、桌面集成、SDUI、MCP 五面。
+
 ### 0.2.64（2026-12-12）— SDUI 提供者注册表统一到插件协议（"任意功能都插件"第四站）
 
 **对标发现（顶层规则延续）**：SDUI 提供者注册表是**并行的一条注册形制**。

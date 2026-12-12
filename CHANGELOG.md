@@ -2,6 +2,33 @@
 
 # Changelog
 
+## 0.2.65 — MCP 工具面插件化（"任意功能都插件化"的第五站：智能体工具面）（2026-12-12）
+
+**智能体工具面插件化**：此前工具集是 `mcp/server.py` 里的手写表
+（`_BUILTIN_MODULES` + `_BUILTIN_TOOL_NAMES`），加/删工具要改框架源码。
+本轮六个工具模块（filesystem/git/ask_user/deployment/review/testing，
+15 个工具）全部变为普通工具插件，工具面与 RPC 面走**同一个组合点**。
+
+**改动**（新增 `src/fasthtml_desktop/mcp/tools_plugin.py`）：
+- `McpToolPlugin(Plugin)` 基类（`tools()` 返回 `{名: 可调用}`）；
+- 六个第一方工具插件（恰对应原表）；
+- `register_mcp_tool_plugin()` 纪律（0.2.32）：非空名、`tools()` 须为
+  可调用映射、**重名拒绝**、**蹲占内建模块名拒绝**；
+- `collect_mcp_tools(plugins=None)` 唯一收集点：`None` = 内建 + 第三方；
+  显式列表 = **完全替换**（想只要一个工具模块就传它）；
+- `mcp/server.py` 删掉两张手写表，`_builtin_tools()` 退成委托，
+  `build_mcp_server` 新增 `plugins=` 参数。**角色过滤、工具签名、错误语义
+  全部不变**。
+
+**测试**（`tests/test_mcp_tool_plugins.py` 16 条判据，RED→GREEN，变异自证）：
+六内建出现且工具总数恰好 15、`_builtin_tools()` 与收集一致、每工具可调用；
+第三方注册后进收集、重名拒、蹲占内建拒、非映射拒、非可调用拒、空工具名拒；
+`build_mcp_server` 端到端（真实 FastMCP `list_tools()`）：deployer 见全部、
+显式 plugins 精确替换为 `{run_tests}`、第三方工具上服务器、auditor 仍见只读
+不见写工具（**过滤语义零变化**）、业务方法仍合并。
+
+全量：`1021 passed, 2 skipped`（0.2.64 基线）→ 加 16 条后 `1037 passed, 2 skipped`。
+
 ## 0.2.64 — SDUI 提供者注册表统一到插件协议（"任何功能都插件化"的第四站）（2026-12-12）
 
 **顶层规则延续**：SDUI 提供者注册表（`register_sdui_provider`）此前是**并行的一条注册
