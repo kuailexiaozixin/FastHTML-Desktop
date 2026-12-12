@@ -1,0 +1,271 @@
+"""Twelfth official plugin: scoped subprocesses (``process`` namespace).
+
+Before 0.2.79 the app's JavaScript had no way to run a child process — Tauri
+ships ``process``/``shell`` plugins for exactly this, and an app needing to
+drive a helper binary (git, ffmpeg, a bundled tool) had to hand-roll a
+business ``@api_method`` per tool.
+
+A subprocess capability is the most dangerous surface a framework can expose,
+so this plugin follows Tauri's own model — an **explicit command allowlist**:
+
+    ProcessPlugin(commands=["git", "ffmpeg"])   # the app declares its tools
+    process.run   {command, args?, cwd?, env?, timeoutS?}
+        -> {"code", "stdout", "stderr"}
+    process.spawn {command, args?, cwd?, env?}  -> {"id", "pid"}
+    process.poll  {id}                          -> {"running", "exitCode"}
+    process.kill  {id}                          -> {"killed": bool}
+    process.capability                        -> {"available", "commands"}
+
+Safety properties (each pinned by a test):
+
+* **deny-by-default allowlist** — with no commands declared, EVERY run/spawn
+  is refused; a command not on the list is refused BEFORE any process is
+  created (the runner is never called), and allowlist entries themselves
+  must be bare names (no path separators — no smuggling ``/bin/sh`` past
+  the list);
+* **no shell** — processes run as argv vectors (``subprocess`` without
+  ``shell=True``), so metacharacters in arguments are data, never syntax;
+* **cwd confinement** — an explicit ``cwd`` must resolve inside the app data
+  dir (the fs plugin's default root); the default cwd IS the data dir;
+* **timeouts** — ``run`` is bounded (default 10 s, max 30 s) and a timeout is
+  ``PROCESS_TIMEOUT``, not a hung renderer thread;
+* **children are reaped** — ``closing`` kills every spawned child (no
+  orphans outliving the app).
+
+The runner/spawner are injectable, so tests never spawn a real process.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from ..bridge import BridgeError
+from ..plugin import Plugin
+
+_DEFAULT_TIMEOUT_S = 10.0
+_MAX_TIMEOUT_S = 30.0
+
+
+def _default_runner(argv, cwd, env, timeout_s):
+    """Run *argv* to completion, capturing output. Returns (code, out, err)."""
+    completed = subprocess.run(
+        argv, cwd=cwd, env=env, timeout=timeout_s, capture_output=True, check=False)
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def _default_spawner(argv, cwd, env):
+    """Start *argv* detached (output discarded — use `run` when you need it)."""
+    return subprocess.Popen(
+        argv, cwd=cwd, env=env,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class ProcessPlugin(Plugin):
+    """Allowlisted subprocess execution for the UI."""
+
+    name = "process"
+
+    def __init__(
+        self,
+        commands: list[str] | None = None,
+        runner: Callable[..., Any] | None = None,
+        spawner: Callable[..., Any] | None = None,
+    ) -> None:
+        allowlist: list[str] = []
+        for entry in commands or []:
+            if not isinstance(entry, str) or not entry.strip():
+                raise ValueError(f"process commands 必须是 非空字符串条目，得到 {entry!r}")
+            name = entry.strip()
+            if "/" in name or "\\" in name:
+                # A path in the allowlist would smuggle a specific binary past
+                # PATH resolution; bare names only (Tauri's stance too).
+                raise ValueError(
+                    f"process commands 条目必须是裸命令名（不含路径分隔符），得到 {name!r}")
+            allowlist.append(name)
+        self._allowlist = allowlist
+        self._runner = runner or _default_runner
+        self._spawner = spawner or _default_spawner
+        self._app: Any = None
+        self._lock = threading.RLock()
+        self._children: dict[int, Any] = {}
+        self._next_id = 1
+
+    # --- Plugin protocol --------------------------------------------------------------
+
+    def setup(self, app: Any) -> None:
+        self._app = app
+
+    def commands(self) -> Mapping[str, Any]:
+        return {
+            "capability": self._capability,
+            "run": self._run,
+            "spawn": self._spawn,
+            "poll": self._poll,
+            "kill": self._kill,
+        }
+
+    def on_event(self, event: str, *args: Any) -> None:
+        if event == "closing":
+            self._kill_all()
+
+    # --- plumbing ------------------------------------------------------------------------
+
+    def _data_dir(self) -> Path:
+        settings = getattr(self._app, "settings", None)
+        if settings is None:
+            raise BridgeError("INTERNAL_ERROR", "process 插件尚未 setup（未挂载到 Application）")
+        return Path(settings.app_data_dir).resolve()
+
+    def _resolve_command(self, raw: Any) -> str:
+        """Validate + resolve a command name against the allowlist and PATH."""
+        if not isinstance(raw, str) or not raw.strip():
+            raise BridgeError("INVALID_PARAMS", f"command 必须是非空字符串，得到 {raw!r}")
+        name = raw.strip()
+        if "/" in name or "\\" in name:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"command 必须是裸命令名（不含路径分隔符）；用允许列表中的名字，得到 {name!r}",
+            )
+        matched = next((c for c in self._allowlist if c.lower() == name.lower()), None)
+        if matched is None:
+            raise BridgeError(
+                "COMMAND_NOT_ALLOWED",
+                f"命令不在允许列表内：{name!r}（允许：{self._allowlist!r}；"
+                "默认拒绝全部，请在构造 ProcessPlugin(commands=[...]) 时声明）",
+            )
+        resolved = shutil.which(matched)
+        if resolved is None:
+            raise BridgeError(
+                "COMMAND_NOT_FOUND",
+                f"命令 {matched!r} 不在 PATH 中（已通过允许列表，但找不到可执行文件）",
+            )
+        return resolved
+
+    def _validate_args(self, raw: Any) -> list[str]:
+        if raw is None:
+            return []
+        if not isinstance(raw, (list, tuple)) or any(not isinstance(a, str) for a in raw):
+            raise BridgeError("INVALID_PARAMS", f"args 必须是字符串数组，得到 {raw!r}")
+        return list(raw)
+
+    def _validate_env(self, raw: Any) -> dict[str, str] | None:
+        if raw is None:
+            return None
+        if not isinstance(raw, Mapping) or any(
+                not isinstance(k, str) or not isinstance(v, str) for k, v in raw.items()):
+            raise BridgeError("INVALID_PARAMS", f"env 必须是 {{字符串: 字符串}} 映射，得到 {raw!r}")
+        return dict(raw)
+
+    def _validate_cwd(self, raw: Any) -> str:
+        base = self._data_dir()
+        if raw is None:
+            return str(base)
+        if not isinstance(raw, str) or not raw.strip():
+            raise BridgeError("INVALID_PARAMS", f"cwd 必须是非空字符串，得到 {raw!r}")
+        candidate = Path(raw.strip()).expanduser()
+        if not candidate.is_absolute():
+            candidate = base / candidate
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(base):
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"cwd 必须位于应用数据目录内：{raw!r}（解析为 {resolved}）",
+            )
+        return str(resolved)
+
+    def _validate_timeout(self, raw: Any) -> float:
+        if raw is None:
+            return _DEFAULT_TIMEOUT_S
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise BridgeError("INVALID_PARAMS", f"timeoutS 必须是数字，得到 {raw!r}")
+        timeout = float(raw)
+        if not (0 < timeout <= _MAX_TIMEOUT_S):
+            raise BridgeError(
+                "INVALID_PARAMS", f"timeoutS 必须在 (0, {_MAX_TIMEOUT_S:g}] 内，得到 {raw!r}")
+        return timeout
+
+    def _kill_all(self) -> None:
+        with self._lock:
+            children = list(self._children.values())
+            self._children.clear()
+        for child in children:
+            try:
+                child.kill()
+            except Exception:
+                pass
+
+    # --- commands --------------------------------------------------------------------------
+
+    def _capability(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"available": True, "commands": list(self._allowlist)}
+
+    def _argv(self, kwargs: Mapping[str, Any], args: tuple) -> tuple[str, list[str]]:
+        command = kwargs.get("command", args[0] if args else None)
+        resolved = self._resolve_command(command)
+        argv_rest = self._validate_args(kwargs.get("args"))
+        return resolved, argv_rest
+
+    def _run(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        resolved, argv_rest = self._argv(kwargs, args)
+        cwd = self._validate_cwd(kwargs.get("cwd"))
+        env = self._validate_env(kwargs.get("env"))
+        timeout = self._validate_timeout(kwargs.get("timeoutS", kwargs.get("timeout_s")))
+        try:
+            code, stdout, stderr = self._runner([resolved, *argv_rest], cwd, env, timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise BridgeError(
+                "PROCESS_TIMEOUT", f"子进程超时（{timeout:g}s）：{resolved} {argv_rest}"
+            ) from exc
+        except Exception as exc:
+            raise BridgeError("PROCESS_FAILED", f"子进程启动失败：{exc}") from exc
+        return {
+            "code": int(code),
+            "stdout": stdout.decode("utf-8", "replace") if isinstance(stdout, (bytes, bytearray)) else str(stdout),
+            "stderr": stderr.decode("utf-8", "replace") if isinstance(stderr, (bytes, bytearray)) else str(stderr),
+        }
+
+    def _spawn(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        resolved, argv_rest = self._argv(kwargs, args)
+        cwd = self._validate_cwd(kwargs.get("cwd"))
+        env = self._validate_env(kwargs.get("env"))
+        try:
+            handle = self._spawner([resolved, *argv_rest], cwd, env)
+        except Exception as exc:
+            raise BridgeError("PROCESS_FAILED", f"子进程启动失败：{exc}") from exc
+        with self._lock:
+            child_id = self._next_id
+            self._next_id += 1
+            self._children[child_id] = handle
+        return {"id": child_id, "pid": int(getattr(handle, "pid", 0) or 0)}
+
+    def _child(self, raw: Any) -> tuple[int, Any]:
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise BridgeError("INVALID_PARAMS", f"id 必须是整数，得到 {raw!r}")
+        with self._lock:
+            handle = self._children.get(raw)
+        if handle is None:
+            raise BridgeError("NOT_FOUND", f"子进程不存在：{raw}（可能已结束并被回收，或从未启动）")
+        return raw, handle
+
+    def _poll(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        child_id, handle = self._child(kwargs.get("id", args[0] if args else None))
+        code = handle.poll()
+        if code is None:
+            return {"running": True, "exitCode": None}
+        with self._lock:
+            self._children.pop(child_id, None)   # reap finished children
+        return {"running": False, "exitCode": int(code)}
+
+    def _kill(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        child_id, handle = self._child(kwargs.get("id", args[0] if args else None))
+        try:
+            handle.kill()
+            killed = True
+        except Exception:
+            killed = False
+        with self._lock:
+            self._children.pop(child_id, None)
+        return {"killed": killed}

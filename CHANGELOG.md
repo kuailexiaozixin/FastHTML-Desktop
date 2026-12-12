@@ -2,6 +2,36 @@
 
 # Changelog
 
+## 0.2.79 — 第十二个官方插件 `ProcessPlugin`（生态深化：子进程能力，命令白名单模型）（2026-12-12）
+
+**生态位差异对标**：Tauri 的 `process`/`shell` 让 JS 驱动辅助二进制；
+此前本框架 JS 没有任何子进程能力。子进程面是框架能暴露的最危险面，
+故按 Tauri 的自家模型落地：**显式命令允许列表**，纯标准库。
+
+**改动**（新增 `src/fasthtml_desktop/plugins/process_plugin.py`）：
+- `process.capability` / `run {command, args?, cwd?, env?, timeoutS?}` /
+  `spawn` / `poll` / `kill` 五命令；
+- **默认拒绝全部**：未声明 `commands=[...]` 时一切 run/spawn 拒绝
+  （消息点名修法）；不在名单 → `COMMAND_NOT_ALLOWED`（进程永不创建）；
+- 名单条目与请求名都必须是**裸命令名**（路径分隔符在构造期与请求期双拒，
+  防 `/bin/sh` 走私）；在 PATH 找不到 → `COMMAND_NOT_FOUND`；
+- **不用 shell**：argv 向量执行，元字符只是数据；
+- `cwd` 限定应用数据目录内（默认即数据目录）；`run` 有超时上限 30s，
+  超时是 `PROCESS_TIMEOUT` 不是挂死的渲染线程；
+- spawn 出的子进程在 `closing` 时全杀（无孤儿）；poll 结束即回收；
+- runner/spawner 可注入（测试从不真起进程）；
+- 门控三态同 0.2.41/0.2.52。
+
+**测试**（`tests/test_process_plugin.py` 32 条判据，RED→GREEN，变异自证）：
+run 往返（argv/cwd/env/timeout 逐一断言、非零码是数据非异常、超时折叠、
+spawn OSError 折叠）；**无名单全拒且 runner 零调用**；不在名单零调用；
+名单含分隔符构造期拒；请求名带分隔符拒；名单在但 PATH 无 → NOT_FOUND；
+大小写不敏感匹配；坏 args（4 形态）/坏 timeout（5 形态）/坏 env/cwd 越界
+各拒且零调用；spawn→poll→kill 往返、poll 结束回收、未知 id NOT_FOUND、
+坏 id INVALID_PARAMS；`closing` 杀子进程；capability；门控三态；五命令注册。
+
+全量：`1287 passed, 2 skipped`（0.2.78 基线）→ 加 32 条后 `1319 passed, 2 skipped`。
+
 ## 0.2.78 — 第十一个官方插件 `DialogPlugin`（文件对话框独立成面，与 `system` 划清边界）（2026-12-12）
 
 **生态位差异对标**：Tauri 的 `dialog`（`tauri-plugin-dialog`）是独立能力面；
