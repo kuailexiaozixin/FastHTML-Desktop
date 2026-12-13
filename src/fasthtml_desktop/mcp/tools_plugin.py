@@ -155,12 +155,23 @@ def iter_mcp_tool_plugins(plugins: Any = None) -> list[McpToolPlugin]:
 def collect_mcp_tools(plugins: Any = None) -> dict[str, Callable[..., Any]]:
     """The flat ``{tool_name: callable}`` map for the MCP server.
 
-    Collisions resolve by plugin ORDER (later wins) — a caller who replaces a
-    built-in module by passing an explicit ``plugins=[...]`` list gets exactly
-    what they passed. The default (``None``) is builtins + registered
-    third-party.
+    Collisions are REFUSED by name (0.2.148): two plugins exposing the same
+    tool name would otherwise silently shadow each other (later wins) — a
+    third-party plugin could quietly replace the built-in ``read_file``.
+    An explicit ``plugins=[...]`` list that replaces a whole module still
+    works, because it replaces at the module level, not the tool level.
     """
     collected: dict[str, Callable[..., Any]] = {}
+    owners: dict[str, str] = {}
     for plugin in iter_mcp_tool_plugins(plugins):
-        collected.update(plugin.tools())
+        namespace = getattr(plugin, "name", type(plugin).__name__)
+        for tool_name, handler in plugin.tools().items():
+            if tool_name in owners:
+                raise ValueError(
+                    f"MCP 工具名冲突: {tool_name!r} 同时由插件 "
+                    f"{owners[tool_name]!r} 与 {namespace!r} 提供"
+                    "（静默覆盖会顶掉内建工具，已拒绝）"
+                )
+            owners[tool_name] = namespace
+            collected[tool_name] = handler
     return collected

@@ -3677,3 +3677,23 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1773 → 1777 passed, 2 skipped`。
 
 ## 0.2.146
+## 0.2.148 — MCP 工具名碰撞拒绝（修复静默顶掉内建工具）（2026-12-13）
+
+**缺陷修复（fastmcp 工具面审查）**：`collect_mcp_tools` 以前对工具名碰撞
+**静默后覆盖**（文档明说 later wins）——第三方插件可以暴露一个名为
+`read_file` 的工具，悄悄顶掉内建文件读取；两个插件争同一个工具名也无人
+应声。与全站「重复注册按名拒绝」纪律（0.2.32 起）直接冲突。
+
+**改动**（`mcp/tools_plugin.py::collect_mcp_tools`）：
+- 收集时记录每个工具名的归属插件；第二个插件再提供同名工具 → `ValueError`
+  点名工具与双方命名空间；
+- 整模块替换仍合法（显式 `plugins=[...]` 只传一个模块时不碰撞）；
+- 默认内建六模块经核实无碰撞，合并行为不变。
+
+**测试**（`tests/test_mcp_tool_collisions.py` 4 条，RED→GREEN，变异自证）：
+两插件同名碰撞红、第三方顶掉内建红、干净合并仍可用、默认内建无碰撞。
+变异自证：碰撞检查摘除 → 2 条判据红（DID NOT RAISE）；恢复后零残留。
+
+全量：`1777 → 1781 passed, 2 skipped`。
+
+## 0.2.147
