@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.143（2026-12-13）— `[mcp] role` 声明面（fastmcp 技能）
+
+**生态位深化**：MCP 角色此前只能运行时传参；本轮补声明面——`[mcp] role`
+载入期对照 `mcp/roles.py` 校验，未知角色点名并列出可用角色；
+`Application.mcp_server()` 无运行时 role 时回落声明值。
+
+**判据**：`tests/test_mcp_role_settings.py` 8 条 + 变异自证。
+**差距变化**：`gap_open=0`；fastmcp 声明面补齐。
+
 ### 0.2.142（2026-12-13）— `forge.ready()` 接受 Python `bridge.ready`
 
 **0.2.141 的 JS 侧闭环**：ready 仍只等 DOM `pywebviewready`。本轮把

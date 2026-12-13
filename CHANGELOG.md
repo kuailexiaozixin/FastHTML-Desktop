@@ -3566,3 +3566,29 @@ shown 判据红；恢复后零残留。
 全量：`1754 → 1754 passed, 2 skipped`（行为不变净深化）。
 
 ## 0.2.141
+## 0.2.143 — `[mcp] role` 声明面：MCP 角色可入 forge.toml（fastmcp 技能）（2026-12-13）
+
+**生态位深化（fastmcp 技能）**：MCP 角色此前只能运行时传参
+（`app.mcp_server(role=...)`），应用想固定角色就得在每个调用点穿线，
+且拼错的角色名要到建服务器时才被发现。本轮补声明面（照 0.2.31 纪律：
+未知键按名拒绝并列出可用项）：
+
+- `settings.py` 新增 `McpSettings` 与 `[mcp] role`（缺省 None = 历史
+  运行时-only 路径，逐字节不变）；
+- 载入期对照 `mcp/roles.py` 校验：未知角色 `SettingsError` 点名拼写
+  者并列出全部可用角色（implementor/auditor/reviewer/deployer）；
+- `Application.mcp_server()` 无运行时 role 时回落到声明的角色；
+- `_KNOWN_TABLES` 登记 `mcp`（未知键校验自动覆盖）。
+
+**测试**（`tests/test_mcp_role_settings.py` 8 条，RED→GREEN，变异自证）：
+声明加载、缺表回 None、未知角色点名+列可用、坏形状/未知键拒绝、
+Application 默认回落。变异自证：`if mcp_role not in ROLES` → `if False`
+后未知角色判据红；恢复后零残留。
+
+**浏览器前后验证**：本轮改配置解析层，UI 面不涉及；用同一应用实例前后各跑
+一次浏览器流程，DOM 与控制台一致（仅默认 self-only CSP 拦 FastHTML CDN 的
+既有提示）。
+
+全量：`1754 → 1762 passed, 2 skipped`。
+
+## 0.2.142

@@ -649,9 +649,15 @@ class Application:
         _runners.serve_forever(self)
 
     def mcp_server(self, *, role: str | None = None) -> Any:
-        """Expose registered @api_method methods as FastMCP tools (role-filtered)."""
+        """Expose registered @api_method methods as FastMCP tools (role-filtered).
+
+        0.2.143: an absent runtime role falls back to the declarative
+        ``[mcp] role`` (None = the historical runtime-only path).
+        """
         from .mcp.server import build_mcp_server
-        return build_mcp_server(self.settings, self.bridge.methods, role=role)
+        resolved = role if role is not None else getattr(
+            getattr(self.settings, "mcp", None), "role", None)
+        return build_mcp_server(self.settings, self.bridge.methods, role=resolved)
 
     def _on_shown(self, *_args: Any) -> None:
         """First-paint hook: initialise on-disk storage.

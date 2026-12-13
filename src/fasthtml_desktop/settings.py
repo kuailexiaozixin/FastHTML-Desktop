@@ -62,6 +62,9 @@ _KNOWN_TABLES: dict[str, frozenset[str]] = {
     # 0.2.135: the narrow CSP opt-in. allowFastHtmlCdn lifts the self-only
     # policy ONLY for FastHTML's own jsdelivr defaults; default False.
     "csp": frozenset({"allowFastHtmlCdn"}),
+    # 0.2.143: the declarative MCP role ([mcp] role = "..."). Validated at
+    # load time against mcp/roles.py; unknown roles are refused with the list.
+    "mcp": frozenset({"role"}),
     # 0.2.44：声明式能力表（对标 Tauri 的 capability 文件）。enabled 是
     # 能力组名列表——核心组（system/window/storage/applicationUpdate，见
     # application.CORE_API_GROUPS）或插件命名空间（0.2.43）。缺表 = 全开
@@ -286,6 +289,20 @@ class PackagingSettings:
 
 
 @dataclass(frozen=True)
+class McpSettings:
+    """0.2.143: the declarative MCP role (fastmcp skill parity).
+
+    ``role`` names the agent role the MCP server exposes tools under
+    (``mcp/roles.py``: implementor / auditor / reviewer / deployer). ``None``
+    (the table or key is absent) keeps the historical runtime-only path —
+    ``Application.mcp_server(role=...)`` decides at call time. A declared role is
+    validated AT LOAD TIME: an unknown role raises listing the available roles
+    (0.2.31's discipline applied to a new table).
+    """
+    role: str | None = None
+
+
+@dataclass(frozen=True)
 class CspSettings:
     """0.2.135: the narrow CSP opt-in, declared in ``[csp]``.
 
@@ -317,6 +334,7 @@ class Settings:
     capabilities: CapabilitySettings
     packaging: PackagingSettings
     csp: CspSettings
+    mcp: McpSettings
 
     @classmethod
     def load(cls, path: Union[str, os.PathLike[str]] = "forge.toml") -> "Settings":
@@ -447,6 +465,27 @@ class Settings:
             if "allowFastHtmlCdn" in csp_table:
                 allow_fasthtml_cdn = _boolean(
                     csp_table["allowFastHtmlCdn"], "csp.allowFastHtmlCdn")
+
+        # 0.2.143: `[mcp] role` — the declarative MCP role (fastmcp parity).
+        # Validated against mcp/roles.py AT LOAD TIME: an unknown role is refused
+        # with the available roles listed, never a silent fallback to a
+        # bootstrap the user did not ask for.
+        mcp_role: str | None = None
+        if "mcp" in raw:
+            mcp_table = raw["mcp"]
+            if not isinstance(mcp_table, Mapping):
+                raise SettingsError("[mcp] 必须是 TOML 表")
+            if "role" in mcp_table:
+                _mr = mcp_table["role"]
+                if not isinstance(_mr, str) or not _mr.strip():
+                    raise SettingsError(
+                        f"[mcp] role 必须是非空字符串，得到 {_mr!r}")
+                mcp_role = _mr.strip()
+                from .mcp.roles import ROLES
+                if mcp_role not in ROLES:
+                    raise SettingsError(
+                        f"[mcp] 未知的角色: {mcp_role!r}"
+                        f"（可用角色：{', '.join(sorted(ROLES))}）")
 
         # 0.2.31：先做未知键校验——拼错的表名/键名以前会被静默忽略，
         # 让应用「看起来配置过」却写去默认位置（例如 [stoarge] 被忽略后存储
@@ -589,6 +628,7 @@ class Settings:
             # 0.2.55: the Linux packager's output format.
             packaging=PackagingSettings(linux_format=linux_format, spec_template=spec_template, build_backend=build_backend, dev_runner=dev_runner, instance_guard=instance_guard, app_factory=app_factory),
             csp=CspSettings(allow_fasthtml_cdn=allow_fasthtml_cdn),
+            mcp=McpSettings(role=mcp_role),
         )
 
     @property
