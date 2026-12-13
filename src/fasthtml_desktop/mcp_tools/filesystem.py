@@ -37,6 +37,28 @@ def read_file(worktree: str, path: str) -> str:
     return content
 
 
+def _atomic_write_text(target: Path, content: str) -> None:
+    """Write *content* to *target* atomically (0.2.145).
+
+    tmp sibling + fsync + os.replace: a crash mid-write never leaves a
+    truncated file where the old content was. The same discipline the fs plugin
+    and json_store apply.
+    """
+    temporary = target.with_name(target.name + ".part")
+    try:
+        with temporary.open("w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def write_file(worktree: str, path: str, content: str) -> str:
     """Write content to a file in the worktree. Creates parent dirs as needed."""
     wt = Path(worktree)
@@ -46,8 +68,12 @@ def write_file(worktree: str, path: str, content: str) -> str:
     # 0.2.37：newline="" —— 不做换行翻译。默认 newline=None 在 Windows 上写回时
     # 把 LF 翻成 CRLF：一次「写文件」会把整个文件的行尾改写（同 0.2.23 forge new
     # 修过的缺陷类，这里影响更直接——agent 每次写入都改一遍全文行尾）。
-    target.write_text(content, encoding="utf-8", newline="")
-    return f"Wrote {len(content)} bytes to {path}"
+    # 0.2.145：原子写（tmp+fsync+replace），崩溃不截断。
+    try:
+        _atomic_write_text(target, content)
+    except OSError as exc:
+        return f"Error: write failed: {exc}"
+    return f"Wrote {len(content.encode('utf-8'))} bytes to {path}"
 
 
 def edit_file(worktree: str, path: str, old_text: str, new_text: str) -> str:
@@ -67,7 +93,11 @@ def edit_file(worktree: str, path: str, old_text: str, new_text: str) -> str:
 
     count = content.count(old_text)
     new_content = content.replace(old_text, new_text, 1)
-    target.write_text(new_content, encoding="utf-8", newline="")
+    # 0.2.145：原子写（tmp+fsync+replace），崩溃不截断。
+    try:
+        _atomic_write_text(target, new_content)
+    except OSError as exc:
+        return f"Error: write failed: {exc}"
 
     if count > 1:
         return f"Replaced first occurrence (found {count} total) in {path}"

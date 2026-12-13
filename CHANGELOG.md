@@ -3615,3 +3615,25 @@ Application 默认回落。变异自证：`if mcp_role not in ROLES` → `if Fal
 全量：`1762 → 1766 passed, 2 skipped`。
 
 ## 0.2.143
+## 0.2.145 — MCP 工具面写入原子化（agent 写文件不再截断）（2026-12-13）
+
+**缺陷修复（0.2.144 的同型缺口扩散）**：0.2.144 修了 fs 插件，但 MCP 工具面
+（agent 写文件的路径）`write_file`/`edit_file` 仍是裸 `write_text`——崩溃中途
+同样留下截断文件、旧内容已丢。这轮把同一纪律（tmp+fsync+replace）覆盖到
+agent 面：
+
+**改动**（`mcp_tools/filesystem.py`）：
+- 新增 `_atomic_write_text`：tmp 兄弟（`.part`）→ 写入 → flush+fsync →
+  `os.replace`；失败即 unlink 临时文件再抛；
+- `write_file` 与 `edit_file` 都走它（`newline=""` 字节精确语义保持）；
+- 写失败折叠为 `"Error: write failed: …"` 字符串（MCP 工具面契约：
+  错误是返回值而非异常）。
+
+**测试**（`tests/test_mcp_atomic_writes.py` 4 条，RED→GREEN，变异自证）：
+write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛错）时
+旧内容保留且临时文件清理。变异自证：`write_file` 回退直写 → 2 条崩溃判据红
+（返回值仍是成功、旧内容被覆盖——正是数据丢失形状）；恢复后零残留。
+
+全量：`1766 → 1770 passed, 2 skipped`。
+
+## 0.2.144

@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.145（2026-12-13）— MCP 工具面写入原子化
+
+**缺陷修复**：0.2.144 修了 fs 插件，MCP 工具面（agent 写文件）仍是裸
+write_text——崩溃中途同样截断。`_atomic_write_text`（tmp+fsync+replace）
+覆盖 write_file 与 edit_file；失败折叠为 Error 字符串（MCP 面契约）。
+
+**判据**：`tests/test_mcp_atomic_writes.py` 4 条 + 变异自证。
+**差距变化**：`gap_open=0`；agent 写文件数据安全加深。
+
 ### 0.2.144（2026-12-13）— fs 写入原子化（修复崩溃截断）
 
 **缺陷修复**：`fs.writeText`/`fs.writeFile` 直写目标路径，崩溃中途留下
