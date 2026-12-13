@@ -3637,3 +3637,24 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1766 → 1770 passed, 2 skipped`。
 
 ## 0.2.144
+## 0.2.146 — fs.copy 单文件拷贝原子化（修复截断目标）（2026-12-13）
+
+**缺陷修复（0.2.144/145 的同型缺口第三次扩散）**：fs.copy 单文件用
+`shutil.copy2(src, dst)` 直写目标——崩溃中途留下截断目标、旧内容已丢。
+这轮把 tmp+fsync+replace 纪律覆盖到拷贝面（copy2 到临时兄弟保元数据，
+再原子替换）。
+
+**改动**（`plugins/filesystem_plugin.py::_copy` 单文件分支）：
+- `copy2(src, temporary)` → `os.replace(temporary, dst)`；失败即 unlink
+  临时文件再抛（成功才替换）——失败不截断、不留残file；
+- 目录树拷贝（copytree）不变（整树替换语义不同，且 0.2.118 已做外链守卫）；
+- overwrite 显式契约、confinement、返回值语义不变。
+
+**测试**（`tests/test_fs_copy_atomic.py` 3 条，RED→GREEN，变异自证）：
+拷贝无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛错）时旧目标
+保留且临时文件清理；源字节精确。变异自证：`_copy` 回退直写 → 1 条崩溃
+判据红（ok=True、旧目标被覆盖——数据丢失形状）；恢复后零残留。
+
+全量：`1770 → 1773 passed, 2 skipped`。
+
+## 0.2.145

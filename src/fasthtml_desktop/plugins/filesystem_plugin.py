@@ -371,7 +371,18 @@ class FilesystemPlugin(Plugin):
             )
         self._require_inside(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        # 0.2.146: atomic copy — copy2 to a temp sibling (preserves metadata)
+        # then os.replace, so a crash mid-copy never truncates the destination.
+        temporary = dst.with_name(dst.name + ".part")
+        try:
+            shutil.copy2(src, temporary)
+            os.replace(temporary, dst)
+        except BaseException:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
         return {"copied": True}
 
     def _move(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
