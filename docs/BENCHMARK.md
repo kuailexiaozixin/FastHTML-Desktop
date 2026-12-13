@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.149（2026-12-13）— MCP 净化名碰撞拒绝
+
+**缺陷修复**：RPC 名经 `_tool_name` 净化后可能撞名（`user.greet`/`user_greet`；
+业务 `git.status` 顶内建 `git_status`）——此前无检查，FastMCP 只发 warning
+静默保留一个。本轮注册循环点名双方拒绝。
+
+**判据**：`tests/test_mcp_sanitized_collisions.py` 3 条 + 变异自证。
+**差距变化**：`gap_open=0`；fastmcp 工具面注册纪律补齐。
+
 ### 0.2.148（2026-12-13）— MCP 工具名碰撞拒绝
 
 **缺陷修复**：`collect_mcp_tools` 对工具名碰撞静默后覆盖（later wins）——

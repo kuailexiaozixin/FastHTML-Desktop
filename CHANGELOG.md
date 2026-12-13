@@ -3697,3 +3697,23 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1777 → 1781 passed, 2 skipped`。
 
 ## 0.2.147
+## 0.2.149 — MCP 净化名碰撞拒绝（修复静默顶替）（2026-12-13）
+
+**缺陷修复（fastmcp 工具面审查）**：RPC 名经 `_tool_name` 净化后可能撞名——
+`user.greet` 与 `user_greet` 都变为 `user_greet`；业务方法 `git.status` 净化为
+内建的 `git_status`。此前没有任何检查：FastMCP 只发一条 WARNING
+（`Component already exists: tool:git_status@`）并静默保留一个工具，
+另一个无声消失。
+
+**改动**（`mcp/server.py::build_mcp_server`）：
+- 注册循环记录每个净化名的归属原名；第二个同名净化结果 →
+  `ValueError` 点名双方原名与净化名；
+- 检查在角色过滤之后（被过滤掉的工具不参与注册，自然不冲突）。
+
+**测试**（`tests/test_mcp_sanitized_collisions.py` 3 条，RED→GREEN，变异自证）：
+业务间净化碰撞红、业务顶内建红、干净构建仍可用。变异自证：摘除碰撞检查 →
+2 条判据红（FastMCP warning 原样复现）；恢复后零残留。
+
+全量：`1781 → 1784 passed, 2 skipped`。
+
+## 0.2.148

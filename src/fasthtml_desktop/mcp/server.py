@@ -75,13 +75,25 @@ def build_mcp_server(settings: Any, methods: Mapping[str, Callable[..., Any]], *
     all_tools = collect_mcp_tools(plugins)
     all_tools.update(methods)
 
+    sanitized_owners: dict[str, str] = {}
     for tool_name, fn in all_tools.items():
         allowed = active.level == "everything" or active.allows(tool_name) or active.allows(_tool_name(tool_name))
         if not allowed:
             continue
+        # 0.2.149: sanitized-name collisions (user.greet vs user_greet; a
+        # business git.status vs the built-in git_status) must fail by name —
+        # FastMCP otherwise warns and silently keeps one of them.
+        sanitized = _tool_name(tool_name)
+        if sanitized in sanitized_owners:
+            raise ValueError(
+                f"MCP 工具名冲突: {sanitized_owners[sanitized]!r} 与 {tool_name!r} "
+                f"净化为同一工具名 {sanitized!r}"
+                "（静默顶替会让其中之一消失，已拒绝）"
+            )
+        sanitized_owners[sanitized] = tool_name
         tool = Tool.from_function(
             fn,
-            name=_tool_name(tool_name),
+            name=sanitized,
             description=fn.__doc__ or f"FastHTML-Desktop tool: {tool_name}",
         )
         server.add_tool(tool)
