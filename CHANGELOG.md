@@ -3737,3 +3737,23 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1784 → 1788 passed, 2 skipped`。
 
 ## 0.2.149
+## 0.2.151 — HTTP 响应体上限（修复无界 JSON-RPC 响应）（2026-12-13）
+
+**缺陷修复（pywebview/fastapi 资源边界审查）**：transport 面在发请求前校验
+了 scope/method/timeout，但 `response.read()` 无上限——一个 scoped API 返回大
+payload 时，无界响应体直塞单个 JSON-RPC 响应（同 process.run 在 0.2.147
+之前的形状、fs 读取早已封顶的形状）。响应面此前没有任何边界。
+
+**改动**（`plugins/http_plugin.py::_request`）：
+- 新增 `MAX_RESPONSE_BYTES = 1 MiB` 与 `_cap_body`；
+- 成功路径与 HTTPError 路径（4xx/5xx 也是响应）都走截断+诚实标记
+  `...[响应已截断：超过 1048576 字节上限，仅保留首段]`；
+- 小响应逐字节不变（既有判据全绿）；status/headers 不变。
+
+**测试**（`tests/test_http_response_cap.py` 3 条，RED→GREEN，变异自证）：
+小响应字节不变；1 MiB+ 响应被截断且带标记；status/headers 照常携带。
+变异自证：body 回退直解 → 1 条上限判据红（原样返回）；恢复后零残留。
+
+全量：`1788 → 1791 passed, 2 skipped`。
+
+## 0.2.150

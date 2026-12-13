@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.151（2026-12-13）— HTTP 响应体上限
+
+**缺陷修复**：transport 面校验充分，但 `response.read()` 无上限——scoped API
+返回大 payload 时无界响应体直塞单个 JSON-RPC 响应。本轮成功/HTTPError 两条
+路径都截断并诚实标记；小响应逐字节不变。
+
+**判据**：`tests/test_http_response_cap.py` 3 条 + 变异自证。
+**差距变化**：`gap_open=0`；HTTP 响应资源边界补齐。
+
 ### 0.2.150（2026-12-13）— storage 值大小上限
 
 **缺陷修复**：fs 有 16 MiB 上限、process.run 有 64KiB 流上限，唯独 storage.set 无界——

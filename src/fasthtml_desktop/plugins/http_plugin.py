@@ -45,6 +45,21 @@ _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
 _DEFAULT_TIMEOUT_S = 10.0
 _MAX_TIMEOUT_S = 30.0
 
+# 0.2.151: response bodies are capped. ``http.request`` read the ENTIRE body
+# into ONE JSON-RPC response — a scoped API returning a large payload made the
+# host build an unbounded string (the same shape process.run had before
+# 0.2.147). The transport validates everything before the network, but the
+# RESPONSE side had no bound.
+MAX_RESPONSE_BYTES = 1 * 1024 * 1024
+_RESPONSE_CAP_MARKER = "...[响应已截断：超过 {n} 字节上限，仅保留首段]"
+
+
+def _cap_body(raw: bytes | str, cap: int) -> str:
+    text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    if len(text.encode("utf-8", "surrogateescape")) <= cap:
+        return text
+    return text[:cap] + _RESPONSE_CAP_MARKER.format(n=cap)
+
 
 def _normalize_origin_prefix(prefix: str) -> str:
     """Lowercase scheme+host, strip a trailing slash; path kept as-is."""
@@ -198,5 +213,5 @@ class HttpPlugin(Plugin):
         return {
             "status": int(status),
             "headers": resp_headers,
-            "body": raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw),
+            "body": _cap_body(raw, MAX_RESPONSE_BYTES),
         }
