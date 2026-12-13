@@ -116,6 +116,14 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.150（2026-12-13）— storage 值大小上限
+
+**缺陷修复**：fs 有 16 MiB 上限、process.run 有 64KiB 流上限，唯独 storage.set 无界——
+受限渲染器可让宿主序列化几百 MB JSON blob。本轮按序列化字节拒绝超限值。
+
+**判据**：`tests/test_storage_value_cap.py` 4 条 + 变异自证。
+**差距变化**：`gap_open=0`；RPC 资源边界补齐。
+
 ### 0.2.149（2026-12-13）— MCP 净化名碰撞拒绝
 
 **缺陷修复**：RPC 名经 `_tool_name` 净化后可能撞名（`user.greet`/`user_greet`；

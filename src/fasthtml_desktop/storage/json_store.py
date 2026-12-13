@@ -12,6 +12,13 @@ from typing import Any
 
 from ..bridge import BridgeError
 
+# 0.2.150: storage values are capped. The fs plugin caps payloads at 16 MiB
+# and process.run caps its streams; storage had NO cap — a confined renderer
+# could make the host serialise (and fsync) a multi-hundred-MB JSON blob in
+# one RPC call. Storage is a tiny app-config blob; 1 MiB is generous and
+# bounds the damage.
+MAX_VALUE_BYTES = 1 * 1024 * 1024
+
 
 class JsonStorage:
     def __init__(self, path: Path) -> None:
@@ -104,6 +111,12 @@ class JsonStorage:
     @staticmethod
     def _validate_value(value: Any) -> None:
         try:
-            json.dumps(value, ensure_ascii=False, allow_nan=False)
+            serialized = json.dumps(value, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise BridgeError("INVALID_PARAMS", "存储值必须是可序列化的标准 JSON 数据") from exc
+        # 0.2.150: cap by SERIALISED bytes (what actually gets written).
+        if len(serialized.encode("utf-8")) > MAX_VALUE_BYTES:
+            raise BridgeError(
+                "INVALID_PARAMS",
+                f"存储值序列化后过大（{len(serialized.encode('utf-8'))} 字节 > 上限 {MAX_VALUE_BYTES}）",
+            )

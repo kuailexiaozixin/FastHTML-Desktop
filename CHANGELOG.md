@@ -3717,3 +3717,23 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1781 → 1784 passed, 2 skipped`。
 
 ## 0.2.148
+## 0.2.150 — storage 值大小上限（修复无界宿主分配）（2026-12-13）
+
+**缺陷修复（资源边界审查）**：fs 插件有 16 MiB 上限、process.run 刚加了 64 KiB
+流上限，唯独 `storage.set` 完全无界——受限渲染器可以在单次 RPC 里让宿主
+序列化（并 fsync）几百 MB 的 JSON 大 blob。storage 本就是应用配置小 blob，
+1 MiB 是宽松上限。
+
+**改动**（`storage/json_store.py`）：
+- 新增 `MAX_VALUE_BYTES = 1 MiB`；
+- `_validate_value` 在现有 JSON 序列化之后，按**序列化字节数**拒绝超限值
+  （`BridgeError INVALID_PARAMS`）——任何写入都不发生。
+
+**测试**（`tests/test_storage_value_cap.py` 4 条，RED→GREEN，变异自证）：
+贴限值落盘、超限拒绝且不写入、按序列化字节（非 Python 对象大小）判定、
+既有小值不受影响。变异自证：摘除上限检查 → 2 条上限判据红
+（DID NOT RAISE）；恢复后零残留。
+
+全量：`1784 → 1788 passed, 2 skipped`。
+
+## 0.2.149
