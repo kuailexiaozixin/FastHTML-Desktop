@@ -116,6 +116,15 @@
 
 ## 3. 本轮对标记录
 
+### 0.2.144（2026-12-13）— fs 写入原子化（修复崩溃截断）
+
+**缺陷修复**：`fs.writeText`/`fs.writeFile` 直写目标路径，崩溃中途留下
+截断文件、旧内容已丢；核心 `json_store` 早有 tmp+fsync+replace 纪律，
+fs 面缺失。本轮对齐：tmp 兄弟 → fsync → `os.replace`，失败即清理临时文件。
+
+**判据**：`tests/test_fs_atomic_writes.py` 4 条 + 变异自证。
+**差距变化**：`gap_open=0`；文件写入数据安全加深。
+
 ### 0.2.143（2026-12-13）— `[mcp] role` 声明面（fastmcp 技能）
 
 **生态位深化**：MCP 角色此前只能运行时传参；本轮补声明面——`[mcp] role`

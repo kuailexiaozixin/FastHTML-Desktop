@@ -3592,3 +3592,26 @@ Application 默认回落。变异自证：`if mcp_role not in ROLES` → `if Fal
 全量：`1754 → 1762 passed, 2 skipped`。
 
 ## 0.2.142
+## 0.2.144 — fs 写入原子化（修复崩溃截断；storage 纪律对齐）（2026-12-13）
+
+**缺陷修复（fs 插件数据安全审查）**：`fs.writeText`/`fs.writeFile` 直写目标
+路径——崩溃中途（进程 kill、磁盘满）会留下**截断文件**，旧内容已丢。
+核心 `json_store` 早在 0.2.21 就立了 tmp+fsync+os.replace 纪律，fs 面一直缺失。
+
+**改动**（`plugins/filesystem_plugin.py::_write_bytes`）：
+- tmp 兄弟文件（`<name>.part`）→ 写入 → flush+fsync → `os.replace` 原子替换；
+- 任一步失败即 unlink 临时文件再抛（成功才替换）——失败不截断、不留残file；
+- 覆盖 `fs.writeText` 与 `fs.writeFile` 两个写入面（同一实现）；
+- 大小上限、confinement、返回值语义不变。
+
+**测试**（`tests/test_fs_atomic_writes.py` 4 条，RED→GREEN，变异自证）：
+文本/字节写入无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛错）
+时旧内容保留且临时文件清理。变异自证：`_write_bytes` 回退直写 → 2 条崩溃
+判据红（ok=True、旧内容被覆盖——正是数据丢失形状）；恢复后零残留。
+
+**浏览器前后验证**：本轮改服务端文件写入，UI 面不涉及；HTTP 级前后对照
+（同一应用实例）两侧 200 且版本载荷一致。
+
+全量：`1762 → 1766 passed, 2 skipped`。
+
+## 0.2.143

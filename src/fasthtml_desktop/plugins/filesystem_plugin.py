@@ -228,7 +228,22 @@ class FilesystemPlugin(Plugin):
             )
         self._require_inside(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        # 0.2.144: atomic write — tmp + fsync + os.replace. A crash mid-write
+        # (kill, disk full) must never leave a truncated file where the old
+        # content was; the same discipline json_store already applies.
+        temporary = path.with_name(path.name + ".part")
+        try:
+            with temporary.open("wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
         return len(data)
 
     def _write_text(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
