@@ -3658,3 +3658,22 @@ write/edit 无 `.part` 残file；replace 失败（monkeypatch `os.replace` 抛�
 全量：`1770 → 1773 passed, 2 skipped`。
 
 ## 0.2.145
+## 0.2.147 — `process.run` 输出上限（修复无界 JSON-RPC 响应）（2026-12-13）
+
+**缺陷修复（process 插件资源审查）**：spawn 面有 200 行尾巴上限，但 run 面
+把 stdout/stderr **原样**塞进单个 JSON-RPC 响应——一条输出巨大的命令（如
+大仓库的 `git log`）会让宿主拼出多 MB 字符串。受限渲染器不该能让宿主在
+单次调用里造出无界响应。
+
+**改动**（`plugins/process_plugin.py::_run`）：
+- 每条流上限 64 KiB：超限截断并追加诚实标记
+  `...[输出已截断：超过 65536 字节上限，仅保留首段]`；
+- 小输出逐字节不变（既有判据全绿）；code/超时/失败语义不变。
+
+**测试**（`tests/test_process_run_output_cap.py` 4 条，RED→GREEN，变异自证）：
+小输出字节不变；1 MiB stdout/stderr 均被截断且带标记；code 仍为 0。
+变异自证：`_run` 取消上限 → 2 条上限判据红（1 MiB 原样返回）；恢复后零残留。
+
+全量：`1773 → 1777 passed, 2 skipped`。
+
+## 0.2.146

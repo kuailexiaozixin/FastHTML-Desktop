@@ -60,6 +60,18 @@ LOGGER = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT_S = 10.0
 _MAX_TIMEOUT_S = 30.0
+
+# 0.2.147: process.run's stdout/stderr are capped per stream. A command that
+# prints a lot (git log on a huge repo) must not put an unbounded string into
+# ONE JSON-RPC response; the cap marks the truncation honestly.
+_RUN_CAP_BYTES = 64 * 1024
+_RUN_CAP_MARKER = "...[输出已截断：超过 {n} 字节上限，仅保留首段]"
+
+
+def _cap_stream(text: str, cap: int) -> str:
+    if len(text.encode("utf-8", "surrogateescape")) <= cap:
+        return text
+    return text[:cap] + _RUN_CAP_MARKER.format(n=cap)
 # 0.2.137: a child exiting does NOT mean its pipes are drained. These bounds are
 # for "exited but not drained": the exit event waits for the reader threads to
 # reach EOF (bounded, because a grandchild can inherit the pipe and hold it
@@ -301,10 +313,12 @@ class ProcessPlugin(Plugin):
             ) from exc
         except Exception as exc:
             raise BridgeError("PROCESS_FAILED", f"子进程启动失败：{exc}") from exc
+        stdout_text = stdout.decode("utf-8", "replace") if isinstance(stdout, (bytes, bytearray)) else str(stdout)
+        stderr_text = stderr.decode("utf-8", "replace") if isinstance(stderr, (bytes, bytearray)) else str(stderr)
         return {
             "code": int(code),
-            "stdout": stdout.decode("utf-8", "replace") if isinstance(stdout, (bytes, bytearray)) else str(stdout),
-            "stderr": stderr.decode("utf-8", "replace") if isinstance(stderr, (bytes, bytearray)) else str(stderr),
+            "stdout": _cap_stream(stdout_text, _RUN_CAP_BYTES),
+            "stderr": _cap_stream(stderr_text, _RUN_CAP_BYTES),
         }
 
     def _spawn(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
