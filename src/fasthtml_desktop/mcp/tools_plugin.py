@@ -109,6 +109,17 @@ _BUILTIN_TOOL_PLUGINS: tuple[McpToolPlugin, ...] = (
     DeploymentToolsPlugin(), ReviewToolsPlugin(), TestingToolsPlugin(),
 )
 _BUILTIN_NAMES: frozenset[str] = frozenset(p.name for p in _BUILTIN_TOOL_PLUGINS)
+# 0.2.154: the flat set of built-in TOOL names (read_file, git_status, …).
+# A tool plugin squatting one of these at registration time is refused at the
+# door — 0.2.148 already refused the collision at collection time; the
+# registry layer must not let the squatting through first.
+# server.py imports tools_plugin only lazily (inside its functions), so a
+# module-level import back from tools_plugin is cycle-free and keeps this set
+# authoritative without duplicating server._BUILTIN_TOOL_NAMES by hand.
+from .server import _BUILTIN_TOOL_NAMES as _BUILTIN_TOOL_NAMES_FOR_REFUSAL
+_BUILTIN_TOOL_NAMES_FLAT: frozenset[str] = frozenset(
+    n for names in _BUILTIN_TOOL_NAMES_FOR_REFUSAL.values() for n in names
+)
 
 _TOOL_PLUGINS: list[McpToolPlugin] = []
 
@@ -133,6 +144,16 @@ def register_mcp_tool_plugin(plugin: Any) -> None:
         if not callable(handler):
             raise ValueError(
                 f"MCP 工具插件 {namespace!r} 的工具 {tool_name!r} 不是可调用对象"
+            )
+    # 0.2.154: refuse tool-name squatting of a built-in at the door. 0.2.148
+    # refuses the same squatting at collection time; a globally-registered
+    # plugin must be refused at registration time, naming both sides, so the
+    # failure is early and actionable instead of deep in server construction.
+    for tool_name in tools:
+        if tool_name in _BUILTIN_TOOL_NAMES_FLAT:
+            raise ValueError(
+                f"MCP 工具插件 {namespace!r} 的工具名 {tool_name!r} 已被内建工具占用"
+                f"（蹲占内建工具名会静默顶替，已拒绝）"
             )
     if namespace in _BUILTIN_NAMES:
         raise ValueError(
