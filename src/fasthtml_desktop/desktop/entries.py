@@ -363,6 +363,8 @@ def _create_macos(
             <string>launcher</string>
             <key>CFBundleName</key>
             <string>{name}</string>
+            <key>CFBundleDisplayName</key>
+            <string>{name}</string>
             <key>CFBundleIdentifier</key>
             <string>{bundle_id}</string>
             <key>CFBundleVersion</key>
@@ -376,7 +378,7 @@ def _create_macos(
         </dict>
         </plist>
     """)
-    (contents / "Info.plist").write_text(plist)
+    (contents / "Info.plist").write_bytes(plist.encode("utf-8"))
 
     # Launcher script
     launcher = macos_dir / "launcher"

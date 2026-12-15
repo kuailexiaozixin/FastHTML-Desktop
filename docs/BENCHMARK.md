@@ -1,10 +1,10 @@
-# FastHTML-Desktop 对标文档（Tauri 历史基线 → gpui + rune 现行目标）
+# FastHTML-Desktop 对标文档（Tauri 历史基线 → gpui / rune / native 现行目标）
 
 > **定位**：本文件是 FastHTML-Desktop 的**唯一活对标文档**。
 > 每一轮开发都必须回到这里：① 更新差距登记表的状态；② 追加「本轮对标记录」；③ 重算剩余差距项。
 > **收口目标**：差距项清零（`gap_open == 0`）。
 
-## 0. 对标重定向（0.2.119，2026-12-12）
+## 0. 对标重定向（0.2.119，2026-12-12；0.2.152 扩登记 vercel-labs/native）
 
 用户指令将对标目标由 [Tauri](https://github.com/tauri-apps/tauri) 切换为
 [gpui](https://github.com/zed-industries/gpui)（Zed 的 GPU 加速 Rust UI 框架）与
@@ -14,10 +14,16 @@
 **原样保留在下文作为历史基线**（其结论 `gap_open = 0 / gap_closed = 28` 不变、
 不作废）；新差距按下表登记，继续「架构 → 模块 → 功能」降序收口。
 
+2026-12-15 用户指令再增 [vercel-labs/native](https://github.com/vercel-labs/native)
+（Native SDK：TypeScript/Native markup 编译为原生可执行 + Zig core；**ELM 式
+model → update → effects → view**；`native dev --core` 无窗口跑核心逻辑；
+app.json 声明窗口/权限/安全）。其模型面直接印证 R2（typed messages vs 我们的
+dict patch）、R3（无头核心 vs 我们的无头转储）；渲染范式同属 R1 定位差异。
+
 | # | 差距项 | 层 | gpui / rune 能力 | 本框架口径 | 状态 |
 |---|---|---|---|---|---|
 | R1 | 渲染范式 | 架构 | GPU 直绘（Metal/DirectX 11/wgpu，120fps） | 系统 WebView（HTML/CSS 原生排版渲染） | **定位差异**（语言栈+WebView 路线，非缺陷；同 §5 口径） |
-| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **已关闭**（四环齐备：0.2.121 绑定模型 + 0.2.122 框架级接线 + 0.2.123 JS 消费契约 + 0.2.125 参考渲染器 + 0.2.127 默认渲染器接法 `forge.sdui(name, null, fetch, mount)`；渲染器以「参考实现 + 可替换参数」登记为框架答案——与 gpui/rune 内置渲染器的差别属 R1 渲染范式轴，不在本项重复记账） |
+| R2 | 响应式状态→视图 | 架构 | gpui：状态结构 + `cx.notify()` 声明式重绘（无 VDOM/hooks）；rune：state() 函数驱动视图；native：typed messages → update → (model, effects)，view 从 model 派生 | FastHTML 服务端渲染 + 桥 RPC 往返；SDUI 树由服务端返回 | **推进中**（0.2.121 绑定模型 + 0.2.122 框架级接线 + 0.2.123 JS 消费契约 + 0.2.125 参考渲染器 + 0.2.127 默认渲染器接法；0.2.152 typed state schema：声明 key 集的绑定拒绝拼错 patch；渲染器以「参考实现 + 可替换参数」登记为框架答案——渲染范式差异归 R1） |
 | R3 | 无头验证（PNG/元素树/脚本驱动） | 模块 | rune：无头渲染 PNG + 元素树转储 + 脚本输入完成 agent 闭环 | 桥级 headless 测试（无 GUI 全绿）；SDUI 树本就是数据 | **已关闭（无面）**（0.2.120 树转储 + 0.2.124 脚本驱动的状态层闭环已落地；PNG 面经本机实测确证不存在——pywebview.Window 全成员扫描零截图成员、框架源码零截图面，故登记为无面而非待办，与 R1 同类归类） |
 | R4 | 布局与样式表达 | 模块 | flexbox（Taffy）+ Tailwind 式方法链样式 | WebView CSS flexbox（平台原生即合格）+ SDUI 40 原语映射 | 平台覆盖 |
 | R5 | 动画与弹簧 | 功能 | rune springs / gpui animations | WebView CSS transitions/animations | 平台覆盖 |
@@ -115,6 +121,30 @@
 > 扩充、打包器支持面）。
 
 ## 3. 本轮对标记录
+
+### 0.2.153（2026-12-15）— macOS plist 显式 UTF-8 编码（locale 独立）
+
+**缺陷修复（TDD 测试抓出）**：`Info.plist` 用 `write_text(plist)` 落盘，
+编码由宿主 locale 决定——Windows GBK 环境下 CJK 应用名（`我的应用`）
+写成 GBK 字节（`0xce\xd2...`），XML 声明 `encoding="UTF-8"` 与实际字节
+不符，plist 无法解析。改为 `write_bytes(plist.encode("utf-8"))`，编码与
+locale 解耦；同时补 `CFBundleDisplayName` 键（macOS Finder 显示名）。
+
+**判据**：`tests/test_macos_plist_utf8.py` 2 条（UTF-8 字节有效 +
+GBK 字节不在 plist 中）。
+**差距变化**：`gap_open=0`；macOS 打包编码纪律补齐。
+
+### 0.2.152（2026-12-15）— ReactiveProvider typed state schema
+
+**对标深化（R2，Native SDK 对齐）**：vercel-labs/native 的 typed-message
+语义：错误消息名在注册期即拒绝。本框架的 `ReactiveProvider.update(patch)`
+此前对任意 dict 做浅合并——拼错的状态键静默变成新键、视图在损坏模型上
+继续渲染。0.2.152 补可选 `allowed_keys` 声明面：声明后 `initial_state` 与
+每个 patch（含 `dispatch` 的动作 fn 返回）都按声明键集校验，越界键**点名
+列出**；未声明键集保持旧宽松语义（向后兼容）。
+
+**判据**：`tests/test_reactive_state_schema.py` 5 条 + 变异自证。
+**差距变化**：R2 推进中（typed state schema 落地）；`gap_open=0`。
 
 ### 0.2.151（2026-12-13）— HTTP 响应体上限
 

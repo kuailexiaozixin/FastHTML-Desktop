@@ -935,12 +935,23 @@ class ReactiveProvider:
 
     def __init__(self, view: Callable[[dict[str, Any]], Any],
                  initial_state: Mapping[str, Any],
-                 on_change: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 on_change: Callable[[dict[str, Any]], None] | None = None,
+                 allowed_keys: set[str] | None = None) -> None:
         if not callable(view):
             raise ValueError(f"ReactiveProvider 的 view 必须是可调用对象: {view!r}")
         if not isinstance(initial_state, Mapping):
             raise ValueError(
                 f"ReactiveProvider 的 initial_state 必须是 dict，得到 {initial_state!r}")
+        # 0.2.152: an optional typed state schema. When declared, the initial
+        # state AND every later patch must stay inside the declared key set —
+        # a typo'd key is refused BY NAME (Native SDK's typed-message parity).
+        self._allowed_keys: set[str] | None = set(allowed_keys) if allowed_keys is not None else None
+        if self._allowed_keys is not None:
+            unknown = sorted(set(initial_state) - self._allowed_keys)
+            if unknown:
+                raise ValueError(
+                    f"initial_state 含未声明的状态键: {unknown}"
+                    f"（声明的键集：{sorted(self._allowed_keys)}）")
         self._view = view
         self._state: dict[str, Any] = dict(initial_state)
         self._on_change = on_change
@@ -1025,6 +1036,12 @@ class ReactiveProvider:
         """
         if not isinstance(patch, Mapping):
             raise ValueError(f"update 的 patch 必须是 dict，得到 {patch!r}")
+        if self._allowed_keys is not None:
+            unknown = sorted(set(patch) - self._allowed_keys)
+            if unknown:
+                raise ValueError(
+                    f"update 含未声明的状态键: {unknown}"
+                    f"（声明的键集：{sorted(self._allowed_keys)}）")
         with self._lock:
             if patch:
                 self._state.update(patch)
